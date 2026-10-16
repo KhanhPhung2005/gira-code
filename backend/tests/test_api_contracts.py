@@ -3,7 +3,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from backend.api_contracts import ScanAccepted, ScanRequest
+from backend.api_contracts import ScanAccepted, ScanRequest, ScanStatus
 
 
 VALID = {
@@ -56,4 +56,30 @@ def test_scan_accepted_rejects_unpinned_hash():
             reused=False,
             full_commit_hash="HEAD",
             status_url="/api/v1/scans/example",
+        )
+
+
+def test_scan_status_running():
+    scan_id = UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64")
+    response = ScanStatus(
+        scan_id=scan_id,
+        status="running",
+        phase="analyzing",
+        processed_files=32,
+        total_files=80,
+    )
+
+    payload = response.model_dump(mode="json")
+    assert payload["scan_id"] == str(scan_id)
+    assert payload["status"] == "running"
+    assert payload["processed_files"] == 32
+    assert payload["progress_percent"] is None
+
+
+def test_scan_status_rejects_unknown_state():
+    with pytest.raises(ValidationError):
+        ScanStatus(
+            scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+            status="queued",
+            processed_files=0,
         )
