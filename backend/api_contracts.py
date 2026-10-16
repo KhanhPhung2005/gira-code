@@ -37,3 +37,19 @@ class ScanStatus(BaseModel):
     started_at: datetime | None = None
     deadline_at: datetime | None = None
     warnings: list[str] = Field(default_factory=list)
+
+
+class ApiErrorBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    code: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+    request_id: UUID
+    retryable: bool
+    details: dict[str, str] = Field(default_factory=dict)
+
+
+class ApiErrorResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    error: ApiErrorBody

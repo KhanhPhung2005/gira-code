@@ -3,7 +3,13 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from backend.api_contracts import ScanAccepted, ScanRequest, ScanStatus
+from backend.api_contracts import (
+    ApiErrorBody,
+    ApiErrorResponse,
+    ScanAccepted,
+    ScanRequest,
+    ScanStatus,
+)
 
 
 VALID = {
@@ -82,4 +88,33 @@ def test_scan_status_rejects_unknown_state():
             scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
             status="queued",
             processed_files=0,
+        )
+
+
+def test_api_error_serializes_to_json():
+    request_id = UUID("79fe197c-9955-4429-a706-b81330d29a07")
+    response = ApiErrorResponse(
+        error=ApiErrorBody(
+            code="MODEL_SCHEMA_MISMATCH",
+            message="The selected model is incompatible with the feature schema.",
+            request_id=request_id,
+            retryable=False,
+            details={"expected_schema": "file-v1", "actual_schema": "file-v2"},
+        )
+    )
+
+    payload = response.model_dump(mode="json")
+    assert payload["error"]["code"] == "MODEL_SCHEMA_MISMATCH"
+    assert payload["error"]["request_id"] == str(request_id)
+    assert payload["error"]["retryable"] is False
+    assert payload["error"]["details"]["expected_schema"] == "file-v1"
+
+
+def test_api_error_rejects_text_retryable():
+    with pytest.raises(ValidationError):
+        ApiErrorBody(
+            code="RESULT_NOT_READY",
+            message="The scan is not completed.",
+            request_id=UUID("79fe197c-9955-4429-a706-b81330d29a07"),
+            retryable="false",
         )
