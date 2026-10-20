@@ -1,61 +1,137 @@
 from pathlib import Path
 import json
+import os
+import re
 import subprocess
 import sys
 
+SCHEMA_VERSION = "git-metrics-demo-2"
+RENAME_THRESHOLD = "-M50%"
+_NUMSTAT = re.compile(r"^(\d+|-)\t(\d+|-)\t(.*)$", re.DOTALL)
+_REGULAR_FILE_MODES = (b"100644", b"100755")  # skips symlinks (120000) and submodules (160000)
+_PASS_ENV = ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP", "HOME", "USERPROFILE")
 
-def git(repo: Path, *args: str) -> str:
+
+def _git_env() -> dict[str, str]:
+    """Minimal environment: no user/system Git config, no prompts, no optional locks."""
+    env = {key: os.environ[key] for key in _PASS_ENV if key in os.environ}
+    env.update({
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_OPTIONAL_LOCKS": "0",
+        "LC_ALL": "C",
+    })
+    return env
+
+
+def git(repo: Path, *args: str) -> bytes:
+    """Run a read-only Git command and return raw bytes (decoded explicitly as UTF-8 later)."""
     result = subprocess.run(
-        ["git", "-C", str(repo), *args],
+        [
+            "git", "-C", str(repo),
+            "-c", f"core.hooksPath={os.devnull}",
+            "-c", "core.fsmonitor=false",
+            "-c", "core.pager=cat",
+            "-c", "core.quotePath=false",
+            *args,
+        ],
         capture_output=True,
-        text=True,
         check=True,
+        env=_git_env(),
     )
     return result.stdout
+
+
+def _warning(code: str, path: str | None = None, commit: str | None = None) -> dict:
+    return {"code": code, "path": path, "commit": commit[:7] if commit else None}
+
+
+def _current_python_files(repo: Path, full_sha: str, warnings: list[dict]) -> set[str]:
+    """Regular .py files at the pinned commit. NUL-separated, so odd names stay intact."""
+    tree = git(repo, "ls-tree", "-r", "-z", "--full-tree", full_sha)
+    files: set[str] = set()
+    for record in tree.split(b"\0"):
+        if not record:
+            continue
+        meta, _, raw_path = record.partition(b"\t")
+        mode = meta.split(b" ", 1)[0]
+        if not raw_path.endswith(b".py") or mode not in _REGULAR_FILE_MODES:
+            continue
+        try:
+            files.add(raw_path.decode("utf-8"))
+        except UnicodeDecodeError:
+            warnings.append(_warning("NON_UTF8_PATH"))
+    return files
 
 
 def scan(repo: Path, revision: str) -> dict:
     full_sha = git(
         repo, "rev-parse", "--verify", "--end-of-options",
         f"{revision}^{{commit}}",
-    ).strip()
-    current_files = set(
-        git(repo, "ls-tree", "-r", "--name-only", full_sha).splitlines()
-    )
-    history = git(
-        repo, "log", "--no-merges", "--format=%H%x09%aE", full_sha
-    ).splitlines()
+    ).decode().strip()
+
+    warnings: list[dict] = []
+    current_files = _current_python_files(repo, full_sha, warnings)
+
+    # One process for the whole history. NUL-separated records keep paths exact (spaces,
+    # quotes, Unicode, newlines). Renames are followed so older history of a renamed file
+    # is attributed to its current path instead of being lost or counted as a new file.
+    log = git(
+        repo, "log", full_sha, "--no-merges", "--numstat", "-z", RENAME_THRESHOLD,
+        "--no-ext-diff", "--no-textconv", "--format=%x01%H%x1f%aE",
+    ).decode("utf-8", "replace")
+    tokens = log.split("\0")
 
     totals: dict[str, dict] = {}
-    warnings: list[str] = []
-    for entry in history:
-        commit_sha, author_email = entry.split("\t", 1)
-        numstat = git(
-            repo, "show", "--numstat", "--format=", "--no-ext-diff",
-            "--no-textconv", "--no-renames", commit_sha,
-        )
-        for row in numstat.splitlines():
-            parts = row.split("\t", 2)
-            if len(parts) != 3:
-                warnings.append(f"Không đọc được numstat ở {commit_sha[:7]}")
-                continue
-            added, deleted, path = parts
-            if path not in current_files or not path.endswith(".py"):
-                continue
-            if not (added.isdecimal() and deleted.isdecimal()):
-                warnings.append(f"Diff không phải text: {path} ở {commit_sha[:7]}")
-                continue
+    alias = {path: path for path in current_files}  # path in an older commit -> current path
+    touched: set[str] = set()
+    commit_sha = ""
+    author_email = ""
 
+    def close_commit() -> None:
+        for target in touched:
             item = totals.setdefault(
-                path,
-                {"added": 0, "deleted": 0, "touching_commits": 0,
-                 "authors": set()},
+                target, {"added": 0, "deleted": 0, "touching_commits": 0, "authors": set()}
             )
-            item["added"] += int(added)
-            item["deleted"] += int(deleted)
             item["touching_commits"] += 1
             if author_email:
                 item["authors"].add(author_email.casefold())
+        touched.clear()
+
+    i = 0
+    while i < len(tokens):
+        token = tokens[i].lstrip("\n")
+        i += 1
+        if not token:
+            continue
+        if token.startswith("\x01"):
+            close_commit()
+            commit_sha, _, author_email = token[1:].partition("\x1f")
+            continue
+        match = _NUMSTAT.match(token)
+        if not match:
+            warnings.append(_warning("NUMSTAT_UNREADABLE", commit=commit_sha))
+            continue
+        added, deleted, path = match.groups()
+        if path == "":  # rename record: the next two tokens are the old and the new path
+            old_path, path = tokens[i], tokens[i + 1]
+            i += 2
+            if path in alias:
+                alias[old_path] = alias[path]
+        target = alias.get(path)
+        if target is None:
+            continue
+        if not (added.isdecimal() and deleted.isdecimal()):
+            warnings.append(_warning("BINARY_DIFF", path=target, commit=commit_sha))
+            continue
+        item = totals.setdefault(
+            target, {"added": 0, "deleted": 0, "touching_commits": 0, "authors": set()}
+        )
+        item["added"] += int(added)
+        item["deleted"] += int(deleted)
+        touched.add(target)
+    close_commit()
 
     files = [
         {
@@ -70,7 +146,7 @@ def scan(repo: Path, revision: str) -> dict:
     ]
     files.sort(key=lambda item: (-item["churn"], item["path"]))
     return {
-        "schema_version": "git-metrics-demo-1",
+        "schema_version": SCHEMA_VERSION,
         "revision": full_sha,
         "files": files,
         "warnings": warnings,
@@ -87,7 +163,8 @@ def main() -> None:
     try:
         result = scan(repo, revision)
     except subprocess.CalledProcessError as error:
-        raise SystemExit(f"Lỗi Git: {error.stderr.strip()}") from None
+        message = error.stderr.decode("utf-8", "replace").strip()
+        raise SystemExit(f"Lỗi Git: {message}") from None
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
