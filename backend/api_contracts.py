@@ -25,6 +25,16 @@ class ScanAccepted(BaseModel):
     status_url: str = Field(min_length=1)
 
 
+class ScanReused(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    scan_id: UUID
+    status: Literal["completed"]
+    reused: Literal[True]
+    full_commit_hash: str = Field(pattern=r"^[0-9a-f]{40}$")
+    result_url: str = Field(min_length=1)
+
+
 class ScanStatus(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 

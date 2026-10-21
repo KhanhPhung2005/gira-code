@@ -36,6 +36,22 @@ Sau khi server đổi `HEAD` thành full commit SHA và kiểm đầu vào thàn
 
 SHA và các ID trên là ví dụ; `repo-demo` và `model-demo` chưa phải tài nguyên đã đăng ký thật. `accepted` chỉ có nghĩa job đã được tạo, chưa có nghĩa đã phân tích hoặc chấm điểm xong.
 
+## Report đã có: dùng lại kết quả hoàn thành
+
+Nếu request gửi `reuse_completed: true` và Backend tìm được report hoàn thành phù hợp với cùng repo, commit, model và cấu hình, Backend trả HTTP **200**:
+
+```json
+{
+  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+  "status": "completed",
+  "reused": true,
+  "full_commit_hash": "24d0dac9862718b7024ea27a9b886069c7b00dd8",
+  "result_url": "/api/v1/scans/d3a29b0f-2ea6-4c38-a497-30c87e441e64/result"
+}
+```
+
+Phản hồi này trỏ đến report đã hoàn thành; Backend không tạo job scan mới. Các ID và SHA chỉ là ví dụ, endpoint HTTP chưa được triển khai.
+
 ## Revision sai: từ chối trước khi tạo job
 
 Nếu `revision` là `khong-co-commit`, server phải từ chối trước khi tạo job. Phản hồi HTTP **422** dự kiến:
