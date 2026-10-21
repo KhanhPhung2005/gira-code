@@ -8,6 +8,33 @@ Nguồn thiết kế: `GIRA_Tai_lieu_2026-10-12_da_sua/05_API_va_contracts.md` t
 - JSON của CLI Git metrics hiện có `schema_version: "git-metrics-demo-1"`. Đây là dữ liệu đầu vào thử nghiệm, chưa phải report chấm điểm bằng model.
 - Report sau này có `result_schema_version` riêng. Giá trị cụ thể và nội dung đầy đủ cần BE/FE thống nhất trước khi triển khai.
 
+## Ánh xạ Git metrics vào result contract (bản nháp)
+
+JSON từ `backend/scan_history.py` là dữ liệu đầu vào cho báo cáo:
+
+| Trường từ CLI | Ý nghĩa khi thiết kế result |
+| --- | --- |
+| `schema_version` | Phiên bản dữ liệu Git metrics; không dùng làm `result_schema_version`. |
+| `revision` | Full commit SHA, tương ứng với `full_commit_hash`. |
+| `files[].path` | Đường dẫn file được phân tích. |
+| `files[].added_lines` | Số dòng được thêm. |
+| `files[].deleted_lines` | Số dòng bị xóa. |
+| `files[].churn` | Tổng số dòng thêm và xóa. |
+| `files[].touching_commits` | Số commit từng chạm vào file. |
+| `files[].contributor_count` | Số người đóng góp cho file. |
+| `warnings` | Cảnh báo khi thu thập dữ liệu. |
+
+Các metrics trên chưa phải điểm rủi ro. Report cuối còn cần thông tin scan, model, phiên bản result và cách diễn giải điểm; nhóm sẽ chốt các trường đó khi review contract.
+
+Các trường còn cần xác định cho report cuối:
+
+- Định danh report: `report_id`, `scan_id`, `repository_id`, `result_schema_version`.
+- Model và cấu hình: ID, phiên bản, checksum của model, feature schema và các policy.
+- Kết quả chấm điểm: ý nghĩa của score, score và trạng thái chấm điểm của từng file.
+- Thông tin xuất báo cáo: thời điểm tạo, số lượng kết quả và các liên kết phân trang/xuất file.
+
+CLI Git metrics hiện chưa cung cấp các trường này. Cần BE/FE và nhóm model thống nhất contract trước khi tạo ví dụ report hoàn chỉnh.
+
 ## Revision hợp lệ: tạo scan mới
 
 Gửi `POST /api/v1/scans` kèm session bearer token và `X-Request-ID` dạng UUID:
