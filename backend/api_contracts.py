@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ScanRequest(BaseModel):
@@ -35,6 +35,14 @@ class ScanReused(BaseModel):
     result_url: str = Field(min_length=1)
 
 
+class ScanFailure(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    code: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+    retryable: bool
+
+
 class ScanStatus(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -47,6 +55,15 @@ class ScanStatus(BaseModel):
     started_at: datetime | None = None
     deadline_at: datetime | None = None
     warnings: list[str] = Field(default_factory=list)
+    error: ScanFailure | None = None
+
+    @model_validator(mode="after")
+    def check_error_for_status(self):
+        if self.status in {"failed", "timed_out"} and self.error is None:
+            raise ValueError("failed or timed_out status requires error")
+        if self.status not in {"failed", "timed_out"} and self.error is not None:
+            raise ValueError("only failed or timed_out status may contain error")
+        return self
 
 
 class ApiErrorBody(BaseModel):

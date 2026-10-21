@@ -52,6 +52,56 @@ Nếu request gửi `reuse_completed: true` và Backend tìm được report ho�
 
 Phản hồi này trỏ đến report đã hoàn thành; Backend không tạo job scan mới. Các ID và SHA chỉ là ví dụ, endpoint HTTP chưa được triển khai.
 
+## Job đã nhận nhưng chạy thất bại
+
+Sau khi trả 202, nếu worker gặp lỗi, `GET /api/v1/scans/{scan_id}` vẫn trả HTTP 200 cho yêu cầu xem trạng thái. Nội dung cho biết scan thất bại:
+
+```json
+{
+  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+  "status": "failed",
+  "phase": "analyzing",
+  "progress_percent": null,
+  "processed_files": 12,
+  "total_files": 80,
+  "started_at": "2026-10-22T03:00:00Z",
+  "deadline_at": "2026-10-22T03:10:00Z",
+  "warnings": [],
+  "error": {
+    "code": "WORKER_FAILED",
+    "message": "The scan could not be completed.",
+    "retryable": false
+  }
+}
+```
+
+Job này không có report mới ở `/result`; giao diện giữ report hoàn thành trước đó nếu có. Đây là ví dụ contract, endpoint chưa được triển khai.
+
+## Job chạy quá thời hạn
+
+Nếu job đã được nhận nhưng vượt thời hạn, `GET /api/v1/scans/{scan_id}` trả HTTP 200 với trạng thái `timed_out`:
+
+```json
+{
+  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+  "status": "timed_out",
+  "phase": "analyzing",
+  "progress_percent": null,
+  "processed_files": 12,
+  "total_files": 80,
+  "started_at": "2026-10-22T03:00:00Z",
+  "deadline_at": "2026-10-22T03:10:00Z",
+  "warnings": [],
+  "error": {
+    "code": "SCAN_TIMEOUT",
+    "message": "The scan exceeded its time limit.",
+    "retryable": false
+  }
+}
+```
+
+Đây là ví dụ minh họa; job quá thời hạn không tạo report mới.
+
 ## Revision sai: từ chối trước khi tạo job
 
 Nếu `revision` là `khong-co-commit`, server phải từ chối trước khi tạo job. Phản hồi HTTP **422** dự kiến:
