@@ -9,6 +9,7 @@ def git(repo: Path, *args: str) -> str:
         ["git", "-C", str(repo), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     return result.stdout
@@ -20,7 +21,7 @@ def scan(repo: Path, revision: str) -> dict:
         f"{revision}^{{commit}}",
     ).strip()
     current_files = set(
-        git(repo, "ls-tree", "-r", "--name-only", full_sha).splitlines()
+        git(repo, "ls-tree", "-r", "--name-only", "-z", full_sha).split("\0")
     )
     history = git(
         repo, "log", "--no-merges", "--format=%H%x09%aE", full_sha
@@ -31,10 +32,10 @@ def scan(repo: Path, revision: str) -> dict:
     for entry in history:
         commit_sha, author_email = entry.split("\t", 1)
         numstat = git(
-            repo, "show", "--numstat", "--format=", "--no-ext-diff",
+            repo, "show", "--numstat", "-z", "--format=", "--no-ext-diff",
             "--no-textconv", "--no-renames", commit_sha,
         )
-        for row in numstat.splitlines():
+        for row in filter(None, numstat.split("\0")):
             parts = row.split("\t", 2)
             if len(parts) != 3:
                 warnings.append(f"Không đọc được numstat ở {commit_sha[:7]}")

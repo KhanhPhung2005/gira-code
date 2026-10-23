@@ -1,0 +1,117 @@
+{
+  "$defs": {
+    "FileFeatures": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*[\\\\:])(?!.*(?:^|/)\\.\\.(?:/|$)).+",
+          "title": "Path",
+          "type": "string"
+        },
+        "added_lines": {
+          "minimum": 0,
+          "title": "Added Lines",
+          "type": "integer"
+        },
+        "deleted_lines": {
+          "minimum": 0,
+          "title": "Deleted Lines",
+          "type": "integer"
+        },
+        "churn": {
+          "minimum": 0,
+          "title": "Churn",
+          "type": "integer"
+        },
+        "touching_commits": {
+          "minimum": 0,
+          "title": "Touching Commits",
+          "type": "integer"
+        },
+        "contributor_count": {
+          "minimum": 0,
+          "title": "Contributor Count",
+          "type": "integer"
+        },
+        "risk_score": {
+          "default": null,
+          "title": "Risk Score",
+          "type": "null"
+        },
+        "functions": {
+          "default": null,
+          "title": "Functions",
+          "type": "null"
+        }
+      },
+      "required": [
+        "path",
+        "added_lines",
+        "deleted_lines",
+        "churn",
+        "touching_commits",
+        "contributor_count"
+      ],
+      "title": "FileFeatures",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "result_schema_version": {
+      "const": "git-report-s1-v1",
+      "title": "Result Schema Version",
+      "type": "string"
+    },
+    "feature_schema_version": {
+      "const": "file-git-v1-draft",
+      "title": "Feature Schema Version",
+      "type": "string"
+    },
+    "scan_id": {
+      "format": "uuid",
+      "title": "Scan Id",
+      "type": "string"
+    },
+    "repository_id": {
+      "title": "Repository Id",
+      "type": "string"
+    },
+    "revision": {
+      "title": "Revision",
+      "type": "string"
+    },
+    "full_commit_hash": {
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Full Commit Hash",
+      "type": "string"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/FileFeatures"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "result_schema_version",
+    "feature_schema_version",
+    "scan_id",
+    "repository_id",
+    "revision",
+    "full_commit_hash",
+    "files",
+    "warnings"
+  ],
+  "title": "ScanResult",
+  "type": "object"
+}

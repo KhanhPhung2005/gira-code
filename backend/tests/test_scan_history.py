@@ -65,6 +65,29 @@ class ScanHistoryTests(unittest.TestCase):
             "contributor_count": 2,
         }])
 
+    def test_rename_counts_current_path_only(self) -> None:
+        git(self.repo, "mv", "sample.py", "renamed.py")
+        git(self.repo, "commit", "-m", "rename sample")
+        result = scan(self.repo, "HEAD")
+        self.assertEqual(result["files"], [{
+            "path": "renamed.py", "added_lines": 3, "deleted_lines": 0,
+            "churn": 3, "touching_commits": 1, "contributor_count": 1,
+        }])
+
+    def test_unicode_space_and_tab_paths(self) -> None:
+        names = ["file with space.py", "tiếng Việt.py", "tab\tfile.py"]
+        # Windows forbids tabs in filenames; retain space and Unicode coverage there.
+        if sys.platform == "win32":
+            names.pop()
+        for name in names:
+            (self.repo / name).write_text("x = 1\n", encoding="utf-8", newline="\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-m", "special paths")
+        files = {item["path"]: item for item in scan(self.repo, "HEAD")["files"]}
+        for name in names:
+            self.assertEqual(files[name]["added_lines"], 1)
+            self.assertEqual(files[name]["touching_commits"], 1)
+
     def test_invalid_revision_exits_without_json(self) -> None:
         script = Path(__file__).resolve().parents[1] / "scan_history.py"
         result = subprocess.run(

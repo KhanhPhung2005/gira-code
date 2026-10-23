@@ -1,0 +1,38 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "repository_id": {
+      "minLength": 1,
+      "title": "Repository Id",
+      "type": "string"
+    },
+    "revision": {
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+    },
+    "model_id": {
+      "minLength": 1,
+      "title": "Model Id",
+      "type": "string"
+    },
+    "configuration_id": {
+      "minLength": 1,
+      "title": "Configuration Id",
+      "type": "string"
+    },
+    "reuse_completed": {
+      "title": "Reuse Completed",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "repository_id",
+    "revision",
+    "model_id",
+    "configuration_id",
+    "reuse_completed"
+  ],
+  "title": "ScanRequest",
+  "type": "object"
+}
