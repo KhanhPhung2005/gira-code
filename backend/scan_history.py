@@ -69,7 +69,7 @@ def scan(repo: Path, revision: str) -> dict:
     full_sha = git(
         repo, "rev-parse", "--verify", "--end-of-options",
         f"{revision}^{{commit}}",
-    ).decode().strip()
+    ).decode("ascii").strip()
 
     warnings: list[dict] = []
     current_files = _current_python_files(repo, full_sha, warnings)

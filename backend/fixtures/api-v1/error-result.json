@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "RESULT_NOT_READY",
+    "message": "The scan has no completed result.",
+    "request_id": "79fe197c-9955-4429-a706-b81330d29a07",
+    "retryable": false,
+    "details": {}
+  }
+}

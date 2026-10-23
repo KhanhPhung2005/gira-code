@@ -1,9 +1,10 @@
 import re
-from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AwareDatetime,
+    StrictInt,
     BaseModel,
     ConfigDict,
     Field,
@@ -41,7 +42,7 @@ class ReportWarning(Strict):
 class ApiErrorBody(Strict):
     code: str = Field(min_length=1)
     message: str = Field(min_length=1)
-    # null when the failure happens before a valid X-Request-ID could be read
+    # null for worker errors that have no originating HTTP request
     request_id: UUID | None
     retryable: StrictBool
     details: dict[str, Any] = Field(default_factory=dict)
@@ -70,7 +71,7 @@ class ScanAccepted(Strict):
 
     scan_id: UUID
     status: Literal["accepted", "completed"]
-    reused: bool
+    reused: StrictBool
     full_commit_hash: GitOid
     status_url: str = Field(min_length=1)
     result_url: str | None = None
@@ -89,18 +90,70 @@ class ScanStatus(Strict):
     status: Literal["accepted", "running", "completed", "failed", "timed_out"]
     phase: str | None = None
     progress_percent: float | None = Field(default=None, ge=0, le=100)
-    processed_files: int = Field(ge=0)
-    total_files: int | None = Field(default=None, ge=0)
-    started_at: datetime | None = None
-    deadline_at: datetime | None = None
+    processed_files: StrictInt = Field(ge=0)
+    total_files: StrictInt | None = Field(default=None, ge=0)
+    started_at: AwareDatetime | None = None
+    deadline_at: AwareDatetime | None = None
     warnings: list[ReportWarning] = Field(default_factory=list)
     error: ApiErrorBody | None = None
 
     @model_validator(mode="after")
     def _error_only_when_terminal_failure(self) -> "ScanStatus":
+        if self.total_files is not None and self.processed_files > self.total_files:
+            raise ValueError("processed_files must not exceed total_files")
         failed = self.status in ("failed", "timed_out")
         if failed and self.error is None:
             raise ValueError("failed or timed_out status requires an error")
         if not failed and self.error is not None:
             raise ValueError("error is only allowed for failed or timed_out status")
         return self
+
+
+class ScanReused(ScanAccepted):
+    status: Literal["completed"] = "completed"
+    reused: Literal[True] = True
+    result_url: str = Field(min_length=1)
+
+
+class ScanFailure(ApiErrorBody):
+    # Worker errors have no originating HTTP request ID.
+    request_id: UUID | None = None
+
+
+class ContractModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class FileFeatures(ContractModel):
+    model_config = ConfigDict(extra="forbid", strict=True, regex_engine="python-re")
+    path: str = Field(min_length=1, pattern=r"^(?!/)(?!.*[\\:])(?!.*(?:^|/)\.\.(?:/|$)).+")
+    added_lines: int = Field(ge=0)
+    deleted_lines: int = Field(ge=0)
+    churn: int = Field(ge=0)
+    touching_commits: int = Field(ge=0)
+    contributor_count: int = Field(ge=0)
+    risk_score: None = None
+    functions: None = None
+
+    @model_validator(mode="after")
+    def valid_churn(self):
+        if self.churn != self.added_lines + self.deleted_lines:
+            raise ValueError("churn must equal added_lines + deleted_lines")
+        return self
+
+
+class ScanResult(ContractModel):
+    result_schema_version: Literal["git-report-s1-v1"]
+    feature_schema_version: Literal["file-git-v1-draft"]
+    scan_id: UUID
+    repository_id: UUID
+    revision: str
+    full_commit_hash: GitOid
+    files: list[FileFeatures]
+    warnings: list[ReportWarning]
+
+
+class Health(ContractModel):
+    status: Literal["ready"]
+    api_version: Literal["v1"]
+    engine_mode: Literal["git-metrics-prototype"]

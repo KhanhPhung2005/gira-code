@@ -1,0 +1,18 @@
+{
+  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+  "status": "failed",
+  "phase": "collecting_git_metrics",
+  "progress_percent": null,
+  "processed_files": 0,
+  "total_files": null,
+  "started_at": "2026-10-23T03:00:00Z",
+  "deadline_at": null,
+  "warnings": [],
+  "error": {
+    "code": "WORKER_FAILED",
+    "message": "The scan could not be completed.",
+    "retryable": false,
+    "request_id": null,
+    "details": {}
+  }
+}

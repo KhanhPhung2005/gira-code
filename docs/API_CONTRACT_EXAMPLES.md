@@ -1,101 +1,177 @@
-# Ví dụ hợp đồng Scan API (bản nháp để BE/FE review)
+# Contract API Sprint 1 — bản nháp để Nhật/Dương review
 
-Nguồn thiết kế: `GIRA_Tai_lieu_2026-10-12_da_sua/05_API_va_contracts.md` trong workspace Capstone. Đây là ví dụ cho HTTP API dự kiến; các endpoint HTTP chưa được viết.
+Phạm vi BE-S1-02, Task 1.10–1.12. Chưa có xác nhận review hoặc Done.
+Đối chiếu ban đầu: README chỉ mô tả MVP; repository chưa có HTTP handler, AGENTS.md
+hay roadmap BE/FE. Giữ các model request/accepted/reused/status/error và đường dẫn
+`/api/v1/scans/{scan_id}` đã có trong tài liệu/test. Bổ sung prototype tại
+`backend/api.py`, dùng `backend/scan_history.py` thật. Bản checkout thực hiện ở
+`C:\Users\PC\OneDrive\Máy tính\GIRA\gira-code`; `D:\CAPSTONE\gira-code` không tồn tại
+trong môi trường này. Baseline đầu vào: `86698bb1d7267b884c00e4362c57643cb0b1193d`.
 
-## Phiên bản và phạm vi hiện tại
+## Khởi động và kiến trúc engine–extension
 
-- Phiên bản đường dẫn API: `/api/v1`.
-- JSON của CLI Git metrics hiện có `schema_version: "git-metrics-demo-2"`. Đây là dữ liệu đầu vào thử nghiệm, chưa phải report chấm điểm bằng model.
-- Report sau này có `result_schema_version` riêng. Giá trị cụ thể và nội dung đầy đủ cần BE/FE thống nhất trước khi triển khai.
-
-## Revision hợp lệ: tạo scan mới
-
-Gửi `POST /api/v1/scans` kèm session bearer token và `X-Request-ID` dạng UUID:
-
-```json
-{
-  "repository_id": "5f1c2b1a-7c3e-4a5b-9d10-0a1b2c3d4e5f",
-  "revision": "HEAD",
-  "model_id": "model-demo",
-  "configuration_id": "python-mvp-v1",
-  "reuse_completed": false
-}
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-api-test.lock.txt
+$env:GIRA_SESSION_TOKEN = [guid]::NewGuid().ToString('N')
+.venv\Scripts\python -m backend.api --repository . --port 8765
 ```
 
-Sau khi server đổi `HEAD` thành full commit SHA và kiểm đầu vào thành công, trả HTTP **202**:
+Extension quản lý process, chọn cổng, tạo token ngẫu nhiên cho mỗi session, truyền
+qua biến môi trường và giữ token trong bộ nhớ; không ghi vào URL/log/fixture.
+Engine bind cố định `127.0.0.1`, một worker, một workspace Git cấu hình khi start.
+Extension gọi health có timeout/readiness trước khi submit; shutdown khi session kết thúc.
+Không có endpoint `/start`: start là tạo process; health chỉ chứng minh HTTP đã sẵn sàng,
+không chứng minh model/ML đã tải. Test process dùng readiness tối đa 15 giây, HTTP timeout
+3 giây và terminate/kill có timeout ở finally. Chưa kiểm chứng VS Code extension thật.
+Browser webview nên gọi qua extension host; chưa có CORS/browser integration.
+Không expose ra LAN; token là cơ chế prototype, chưa phải hệ thống tài khoản.
 
-```json
-{
-  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
-  "status": "accepted",
-  "reused": false,
-  "full_commit_hash": "24d0dac9862718b7024ea27a9b886069c7b00dd8",
-  "status_url": "/api/v1/scans/d3a29b0f-2ea6-4c38-a497-30c87e441e64"
-}
-```
+## Endpoint và body
 
-SHA và các ID trên là ví dụ; `repository_id` là UUID do bước đăng ký repository trả về, và `model-demo` chưa phải tài nguyên đã đăng ký thật. `reuse_completed` mặc định `true` nếu bỏ qua. `revision` chỉ nhận tên ref thông thường: chuỗi dạng option như `--upload-pack=...`, có khoảng trắng hoặc `..` bị từ chối với HTTP 422. `accepted` chỉ có nghĩa job đã được tạo, chưa có nghĩa đã phân tích hoặc chấm điểm xong.
+Tất cả route (kể cả health, route không tồn tại) yêu cầu
+`Authorization: Bearer <session-token>`. Thiếu/sai/khác cú pháp → 401
+[`error-token.json`](../backend/fixtures/api-v1/error-token.json), không tạo scan.
+Không có header X-Request-ID bắt buộc: server tạo UUID `error.request_id` cho từng lỗi.
+Không echo token, exception hoặc đường dẫn cá nhân vào body.
 
-## Revision sai: từ chối trước khi tạo job
+| Method, đường dẫn | HTTP và body | Fixture dưới `backend/fixtures/api-v1/` |
+| --- | --- | --- |
+| GET `/api/v1/health` | 200 Health | `health.json` |
+| POST `/api/v1/scans` | 202 ScanAccepted; 200 ScanReused khi tìm được kết quả | `request.json`, `accepted.json`, `reused.json` |
+| GET `/api/v1/scans/{scan_id}` | 200 ScanStatus, kể cả scan thất bại | `status-accepted/running/completed/failed.json` |
+| GET `/api/v1/scans/{scan_id}/result` | 200 ScanResult chỉ khi completed | `result-success.json`, `result-empty.json`, `warning-dirty.json` |
+| POST đầu vào sai | 422 ApiErrorResponse | `error-validation.json`, `error-revision.json`, `error-workspace.json` |
+| GET ID sai/không tồn tại (status hoặc result) | 404 ApiErrorResponse | `error-not-found.json` |
+| GET result khi accepted/running/failed | 409 ApiErrorResponse | `error-result.json` |
+| Route/method khác | 404/405 ApiErrorResponse, code HTTP_ERROR | Không có fixture thiết kế hành vi tương lai |
 
-Nếu `revision` là `khong-co-commit`, server phải từ chối trước khi tạo job. Phản hồi HTTP **422** dự kiến:
+Không có alias `/scans` ngoài prefix `/api/v1`. FE theo `status_url`, sau completed
+lấy `${status_url}/result`; trường hợp reused theo `result_url`.
+Polling có thể bỏ qua trạng thái ngắn; không giả định FE sẽ thấy mọi transition.
 
-```json
-{
-  "error": {
-    "code": "REVISION_INVALID",
-    "message": "The requested Git revision does not exist.",
-    "request_id": "79fe197c-9955-4429-a706-b81330d29a07",
-    "retryable": false,
-    "details": {}
-  }
-}
-```
+## Trường dữ liệu và version
 
-CLI hiện trả exit code khác 0 và không xuất JSON thành công cho revision này. Đây là bằng chứng cho việc kiểm Git; ánh xạ sang HTTP 422 vẫn cần code và integration test. Nội dung lỗi không được chứa source code, token, stack trace hoặc đường dẫn cá nhân.
+Pydantic là model thực thi tại `backend/api_contracts.py`. JSON Schema snapshot ở
+`backend/schemas/`; `file-git-v1-draft.schema.json` là draft feature schema Task 1.10.
+Mọi model cấm trường lạ; request/status chấp nhận UUID/datetime đã JSON-decode. Boolean phải là boolean thật, bộ đếm phải là số nguyên; feature metrics vẫn strict. UUID/datetime trên wire là chuỗi JSON.
+Các fixture là nguồn mẫu dùng chung, không copy body vào tài liệu.
 
-## Dùng lại scan đã hoàn tất
+| Model / trường | Bắt buộc, nullable, ý nghĩa |
+| --- | --- |
+| Request: repository_id, revision, model_id, configuration_id, reuse_completed | repository_id là UUID; prototype mặc định `5f1c2b1a-7c3e-4a5b-9d10-0a1b2c3d4e5f`, có thể cấu hình bằng --repository-id khi start, chưa có đăng ký repository. Model/config là `git-metrics-only`/`python-mvp-v1`. reuse_completed mặc định true; revision phải là ref hợp lệ, không khoảng trắng, option hoặc `..`. |
+| Accepted: scan_id, status, reused, full_commit_hash, status_url | Tất cả bắt buộc; status=accepted, reused=false; hash 40 hoặc 64 ký tự hex sau resolve commit. |
+| Reused: scan_id, status, reused, full_commit_hash, status_url, result_url | Tất cả bắt buộc; completed/true. Cache theo commit đã resolve và snapshot dirty trong cùng repository/model/config cố định. |
+| Status: scan_id, status, processed_files | Bắt buộc; processed_files là số file đã có output, không phải % thời gian. |
+| Status: phase, progress_percent, total_files, started_at, deadline_at | Tùy chọn, mặc định null; timestamp UTC có timezone; % 0–100. Prototype không có deadline/cancellation; deadline_at luôn null. |
+| Status: warnings, error | Tùy chọn, mặc định [] và null. failed/timed_out bắt buộc error; các trạng thái khác cấm error. |
+| Result: result_schema_version, feature_schema_version | Bắt buộc; `git-report-s1-v1`, `file-git-v1-draft`; khác với CLI `git-metrics-demo-2`. |
+| Result: scan_id, repository_id, revision, full_commit_hash, files, warnings | Bắt buộc; revision là chuỗi đầu vào của scan gốc, hash là commit đã pin. Reuse giữ provenance scan gốc, có thể khác alias revision request mới. |
+| File: path, added_lines, deleted_lines, churn, touching_commits, contributor_count | Bắt buộc, không null; số nguyên không âm; churn=added+deleted. Path tương đối repo, `/` phân cách; cấm absolute/backslash/`..`. |
+| File: risk_score, functions | Tùy chọn, mặc định null; hiện chỉ chấp nhận null vì chưa triển khai scoring/phân tích hàm. |
+| Error: code, message, request_id, retryable; details | Bốn trường đầu bắt buộc; request_id nullable cho worker; details nhận giá trị JSON, mặc định {}; prototype hiện retryable=false. |
+| Health: status, api_version, engine_mode | Bắt buộc, ready/v1/git-metrics-prototype. |
 
-Nếu `reuse_completed` là `true` và đã có scan hoàn tất cùng revision, model, schema và cấu hình, server trả HTTP **200** thay vì 202:
+Null nghĩa chưa có/không hỗ trợ/không biết; 0 nghĩa đo được bằng 0.
+Không đổi risk_score null thành 0 hoặc nhãn negative. `files: []` là scan thành công
+không có Python file có metrics; `functions: null` không phải đã phân tích mà không thấy hàm.
+CLI chỉ tính Python file còn tồn tại ở revision và có numstat đọc được; lịch sử không gồm
+merge commits. Không phải LOC hiện tại, complexity hay dự đoán bug. `touching_commits`
+đếm mỗi commit một lần cho mỗi file, có nối lịch sử rename theo ngưỡng -M50%; đường dẫn đọc bằng bytes/NUL rồi decode UTF-8. Symlink/submodule bị loại. Rename thuần không tăng churn nhưng vẫn tăng touching_commits.
 
-```json
-{
-  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
-  "status": "completed",
-  "reused": true,
-  "full_commit_hash": "24d0dac9862718b7024ea27a9b886069c7b00dd8",
-  "status_url": "/api/v1/scans/d3a29b0f-2ea6-4c38-a497-30c87e441e64",
-  "result_url": "/api/v1/scans/d3a29b0f-2ea6-4c38-a497-30c87e441e64/result"
-}
-```
+## Trạng thái, lỗi, cảnh báo
 
-Với scan mới, `reused` là `false`, `status` là `accepted` và không có `result_url`.
+Luồng thực: accepted → running → completed hoặc failed; completed/failed là kết thúc.
+Model cũ giữ `timed_out` để tương thích draft; scheduler prototype **chưa phát sinh**
+trạng thái này, không có fixture HTTP giả cho timeout. Chưa có cancel/retry endpoint.
+`accepted` trong phản hồi POST khác với status snapshot có cùng tên.
+Progress chưa đo được nên null khi accepted/running/failed; completed=100,
+processed_files=total_files=len(files). Worker có thể kết thúc trước lần poll đầu.
 
-## Scan thất bại hoặc quá hạn
+| Code | Lớp | FE xử lý |
+| --- | --- | --- |
+| VALIDATION_ERROR | HTTP 422 | Sửa input/ID; không có scan mới |
+| REVISION_INVALID | HTTP 422 | Yêu cầu revision hợp lệ; không có scan mới |
+| WORKSPACE_NOT_GIT | HTTP 422 | Chọn workspace Git; không có scan mới |
+| TOKEN_INVALID | HTTP 401 | Kiểm tra session/engine token; không retry mù |
+| SCAN_NOT_FOUND | HTTP 404 | Bỏ liên kết scan cũ, đề nghị scan lại |
+| RESULT_NOT_READY | HTTP 409 | Poll nếu đang chạy; dừng nếu failed |
+| WORKER_FAILED | Status HTTP 200 sau POST 202 | Hiện lỗi scan, không hiển thị report thành công mới |
+| DIRTY_WORKING_TREE | warnings ở status/result | Báo chỉ phân tích commit đã pin, bỏ qua sửa đổi chưa commit |
 
-`GET /api/v1/scans/{scan_id}` trả `error` khi `status` là `failed` hoặc `timed_out`, và chỉ khi đó:
+Collector trả warning code/path/commit; API chuyển thành ReportWarning có code, severity, scope, message, file_path, function_key, next_action. FE hiển thị message và fallback cho code lạ; không xem warning là scan thất bại. Dirty kiểm tra lúc submit;
+Git metrics chạy theo SHA, không đọc nội dung sửa đổi chưa commit.
 
-```json
-{
-  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
-  "status": "timed_out",
-  "phase": "history",
-  "processed_files": 32,
-  "warnings": [],
-  "error": {
-    "code": "SCAN_TIMEOUT",
-    "message": "The scan exceeded its time limit.",
-    "request_id": null,
-    "retryable": true,
-    "details": {}
-  }
-}
-```
+## Bàn giao cho Dương và persistence
 
-`request_id` là `null` khi lỗi xảy ra trước khi đọc được `X-Request-ID` hợp lệ. `details` chỉ chứa giá trị không nhạy cảm (có thể là số hoặc danh sách). `warnings` là danh sách đối tượng `{code, severity, scope, message, ...}`, không phải chuỗi tự do.
+Dương đọc trực tiếp JSON dưới [`backend/fixtures/api-v1`](../backend/fixtures/api-v1).
+Dùng `request.json` làm payload; dùng status fixtures dựng pending/progress/success/error;
+`result-empty.json` dựng empty state. Các ID/SHA/time trong JSON là dữ liệu mẫu cố định,
+không phải tài nguyên đăng ký; tests kiểm UUID, hash thật, timestamp timezone và URL trước
+khi chuẩn hóa hai trường ID/hash để so sánh report với fixture.
 
-## Quyết định cần review trước khi hoàn thành CK-032
+| Nhu cầu FE | Trường JSON |
+| --- | --- |
+| Thanh tiến độ/phase | status, phase, progress_percent; null → indeterminate |
+| Số file | processed_files, total_files; null → chưa biết |
+| Danh sách report | files[].path và năm Git metrics |
+| Nhãn chưa commit | warnings[].code bằng DIRTY_WORKING_TREE |
+| Revision đang xem | revision + full_commit_hash; không dùng HEAD làm SHA |
+| Điểm/nhãn risk | risk_score=null; hiện trạng thái chưa hỗ trợ |
+| Điều hướng hàm | Chưa hỗ trợ HTTP; chỉ `design-only-functions.json` |
+| Lỗi submit / lỗi job | error.code của HTTP / status.error.code |
 
-- BE/FE xác nhận các trường request, 202, status, error và giá trị chính xác của `result_schema_version`.
-- `failed`/`timed_out` hiện chứa `error` (đã thêm trong contract); cần BE/FE xác nhận. `GET /result` không được giả thành công.
-- Chốt cấu trúc manifest đầu tiên khi model và report được triển khai.
+`design-only-functions.json` đánh dấu implemented=false; không deserialize thành
+ScanResult hay đưa vào report thật. Quy ước đề xuất cho thiết kế: start_line/end_line
+1-based, inclusive, theo blob của full_commit_hash; name là tên hàm hiển thị.
+Chưa có column, qualified name hoặc AST mapping; mọi quyết định này pending review.
+Report thật không có report_id, checksum model, pagination, CSV hoặc function location.
+
+Quyết định prototype đã code: in-memory, không TTL, giữ đến process kết thúc; không lưu
+đĩa. Restart mất toàn bộ scan/cache, token do extension tạo lại; scan_id cũ trả 404.
+GET không tự tạo lại scan. `reuse_completed=true` chỉ tái sử dụng completed cùng SHA
+với repo/model/config cố định; nếu không có thì 202. Không reuse failed. Vòng đời dài,
+TTL/giới hạn bộ nhớ, disk persistence, concurrency quota và recovery sau crash là proposal
+pending; prototype không phù hợp repo lớn hoặc nhiều session đồng thời.
+
+Nhật/Dương cần review endpoint/body/version, mapping null, progress, unknown warning,
+empty/failure UI, reuse provenance và session lifecycle. Nhóm model/thầy cần xác nhận
+baseline, threshold, định nghĩa positive/negative và policy nhãn: **pending**.
+Không có bằng chứng Nhật, Dương hoặc thầy đã duyệt; không đánh dấu task Done.
+
+Bằng chứng kiểm thử: [SPRINT1_BACKEND_EVIDENCE.md](SPRINT1_BACKEND_EVIDENCE.md).
+
+
+## Bổ sung kiểm tra reuse và đường dẫn
+
+Reuse chỉ áp dụng khi SHA và snapshot cảnh báo dirty lúc submit trùng scan gốc.
+Nếu trạng thái sạch/dirty thay đổi, POST trả 202 tạo scan mới; report cũ không bị sửa.
+FE xử lý cả 200 reused và 202 accepted dù request có reuse_completed=true.
+Collector đọc đường dẫn UTF-8 bằng bản ghi NUL, hỗ trợ khoảng trắng và Unicode.
+Rename được nối lịch sử bằng -M50%; không cộng lại toàn bộ nội dung khi rename thuần. Heuristic có thể không nhận ra rename nếu nội dung thay đổi nhiều.
+
+## Bản ghi review Nhật–Dương
+
+| Vấn đề | Đề xuất BE | Nhu cầu FE | Quyết định | Người xác nhận | Trạng thái |
+| --- | --- | --- | --- | --- | --- |
+| Endpoint/mã lỗi | Theo bảng contract | Cần đối chiếu UI | Chưa chốt | Chưa có | pending |
+| null/progress/empty | null khác 0; progress indeterminate | Cần preview | Chưa chốt | Chưa có | pending |
+| Reuse/dirty | Chỉ reuse cùng snapshot dirty | Xử lý 200 và 202 | Chưa chốt | Chưa có | pending |
+| Session/restart | Token mới; scan cũ 404 | Xử lý mất session | Chưa chốt | Chưa có | pending |
+| Function | Chỉ design-only, line 1-based inclusive | Preview tách report thật | Chưa chốt | Chưa có | pending |
+| Persistence | In-memory cho prototype | Thông báo mất scan khi restart | Chưa chốt | Chưa có | pending |
+| Baseline/policy nhãn | Chờ nhóm/thầy | Không suy diễn risk từ null | Chưa chốt | Chưa có | pending |
+
+
+## Tích hợp develop vào feature (chờ review)
+
+- Scanner trả bytes ở helper git(); API decode SHA thành ASCII trước khi tạo model.
+- Warnings ở status/result đều là ReportWarning có cấu trúc, không còn chuỗi.
+- Error details cho phép giá trị JSON; request_id có thể null cho lỗi worker.
+- ScanAccepted dùng chung envelope accepted/completed; ScanReused giữ tên model riêng,
+  có cả status_url và result_url. Response mới có result_url=null.
+- Timestamp vẫn phải có timezone; processed_files không được vượt total_files.
+- Không bắt buộc X-Request-ID: HTTP errors tạo UUID phía server; worker dùng null.
+  Đây là hành vi prototype thực thi, khác ví dụ thiết kế trước đây của develop.
+- JSON fixture/schema đã tái sinh; FE phải dùng bản mới sau merge này.
+- Python mục tiêu 3.12; môi trường kiểm thử hiện có 3.14. Không tuyên bố đã test 3.12.

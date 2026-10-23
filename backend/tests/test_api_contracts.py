@@ -7,6 +7,8 @@ from backend.api_contracts import (
     ApiErrorBody,
     ApiErrorResponse,
     ScanAccepted,
+    ScanFailure,
+    ScanReused,
     ScanRequest,
     ScanStatus,
 )
@@ -115,6 +117,32 @@ def test_scan_accepted_rejects_unpinned_hash():
         )
 
 
+def test_scan_reused_serializes_to_json():
+    scan_id = UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64")
+    response = ScanReused(
+        scan_id=scan_id,
+        status="completed",
+        reused=True,
+        full_commit_hash="24d0dac9862718b7024ea27a9b886069c7b00dd8",
+        status_url=f"/api/v1/scans/{scan_id}",
+        result_url=f"/api/v1/scans/{scan_id}/result",
+    )
+
+    payload = response.model_dump(mode="json")
+    assert payload["status"] == "completed"
+    assert payload["reused"] is True
+    assert payload["result_url"] == f"/api/v1/scans/{scan_id}/result"
+
+def test_scan_reused_rejects_false_reused():
+    with pytest.raises(ValidationError):
+        ScanReused(
+            scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+            status="completed",
+            reused=False,
+            full_commit_hash="24d0dac9862718b7024ea27a9b886069c7b00dd8",
+            result_url="/api/v1/scans/example/result",
+        )
+
 def test_scan_status_running():
     scan_id = UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64")
     response = ScanStatus(
@@ -131,6 +159,61 @@ def test_scan_status_running():
     assert payload["processed_files"] == 32
     assert payload["progress_percent"] is None
 
+
+def test_scan_status_failed_has_error():
+    response = ScanStatus(
+        scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+        status="failed",
+        processed_files=12,
+        error=ScanFailure(
+            code="WORKER_FAILED",
+            message="The scan could not be completed.",
+            retryable=False,
+        ),
+    )
+
+    payload = response.model_dump(mode="json")
+    assert payload["status"] == "failed"
+    assert payload["error"]["code"] == "WORKER_FAILED"
+
+
+def test_scan_status_failed_requires_error():
+    with pytest.raises(ValidationError):
+        ScanStatus(
+            scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+            status="failed",
+            processed_files=0,
+        )
+
+
+def test_scan_status_timed_out_has_error():
+    response = ScanStatus(
+        scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+        status="timed_out",
+        processed_files=12,
+        error=ScanFailure(
+            code="SCAN_TIMEOUT",
+            message="The scan exceeded its time limit.",
+            retryable=False,
+        ),
+    )
+
+    payload = response.model_dump(mode="json")
+    assert payload["status"] == "timed_out"
+    assert payload["error"]["code"] == "SCAN_TIMEOUT"
+
+def test_scan_status_running_rejects_error():
+    with pytest.raises(ValidationError):
+        ScanStatus(
+            scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+            status="running",
+            processed_files=1,
+            error=ScanFailure(
+                code="WORKER_FAILED",
+                message="The scan could not be completed.",
+                retryable=False,
+            ),
+        )
 
 def test_scan_status_rejects_unknown_state():
     with pytest.raises(ValidationError):

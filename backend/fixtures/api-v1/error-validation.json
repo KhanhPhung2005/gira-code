@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "The request does not match the contract.",
+    "request_id": "79fe197c-9955-4429-a706-b81330d29a07",
+    "retryable": false,
+    "details": {}
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "const": "ready",
+      "title": "Status",
+      "type": "string"
+    },
+    "api_version": {
+      "const": "v1",
+      "title": "Api Version",
+      "type": "string"
+    },
+    "engine_mode": {
+      "const": "git-metrics-prototype",
+      "title": "Engine Mode",
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "api_version",
+    "engine_mode"
+  ],
+  "title": "Health",
+  "type": "object"
+}

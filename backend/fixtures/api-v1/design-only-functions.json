@@ -1,0 +1,14 @@
+{
+  "design_only": true,
+  "implemented": false,
+  "file": "sample.py",
+  "functions": [
+    {
+      "name": "example",
+      "start_line": 1,
+      "end_line": 2,
+      "risk_score": null
+    }
+  ],
+  "policy_status": "pending"
+}
