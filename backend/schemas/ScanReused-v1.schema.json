@@ -8,17 +8,24 @@
     },
     "status": {
       "const": "completed",
+      "default": "completed",
       "title": "Status",
       "type": "string"
     },
     "reused": {
       "const": true,
+      "default": true,
       "title": "Reused",
       "type": "boolean"
     },
     "full_commit_hash": {
-      "pattern": "^[0-9a-f]{40}$",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
       "title": "Full Commit Hash",
+      "type": "string"
+    },
+    "status_url": {
+      "minLength": 1,
+      "title": "Status Url",
       "type": "string"
     },
     "result_url": {
@@ -29,9 +36,8 @@
   },
   "required": [
     "scan_id",
-    "status",
-    "reused",
     "full_commit_hash",
+    "status_url",
     "result_url"
   ],
   "title": "ScanReused",

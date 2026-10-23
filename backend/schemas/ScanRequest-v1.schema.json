@@ -2,26 +2,28 @@
   "additionalProperties": false,
   "properties": {
     "repository_id": {
-      "minLength": 1,
+      "format": "uuid",
       "title": "Repository Id",
       "type": "string"
     },
     "revision": {
-      "minLength": 1,
       "title": "Revision",
       "type": "string"
     },
     "model_id": {
+      "maxLength": 100,
       "minLength": 1,
       "title": "Model Id",
       "type": "string"
     },
     "configuration_id": {
+      "maxLength": 100,
       "minLength": 1,
       "title": "Configuration Id",
       "type": "string"
     },
     "reuse_completed": {
+      "default": true,
       "title": "Reuse Completed",
       "type": "boolean"
     }
@@ -30,8 +32,7 @@
     "repository_id",
     "revision",
     "model_id",
-    "configuration_id",
-    "reuse_completed"
+    "configuration_id"
   ],
   "title": "ScanRequest",
   "type": "object"

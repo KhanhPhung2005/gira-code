@@ -1,6 +1,6 @@
 {
   "$defs": {
-    "ScanFailure": {
+    "ApiErrorBody": {
       "additionalProperties": false,
       "properties": {
         "code": {
@@ -13,17 +13,114 @@
           "title": "Message",
           "type": "string"
         },
+        "request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Id"
+        },
         "retryable": {
           "title": "Retryable",
           "type": "boolean"
+        },
+        "details": {
+          "additionalProperties": true,
+          "title": "Details",
+          "type": "object"
         }
       },
       "required": [
         "code",
         "message",
+        "request_id",
         "retryable"
       ],
-      "title": "ScanFailure",
+      "title": "ApiErrorBody",
+      "type": "object"
+    },
+    "ReportWarning": {
+      "additionalProperties": false,
+      "description": "Structured warning (doc 05 `Warning`): a stable code, never a free-text-only string.",
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "report",
+            "file",
+            "function"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "title": "Message",
+          "type": "string"
+        },
+        "file_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Path"
+        },
+        "function_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Function Key"
+        },
+        "next_action": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Action"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "scope",
+        "message"
+      ],
+      "title": "ReportWarning",
       "type": "object"
     }
   },
@@ -62,7 +159,7 @@
         {
           "maximum": 100,
           "minimum": 0,
-          "type": "integer"
+          "type": "number"
         },
         {
           "type": "null"
@@ -117,7 +214,7 @@
     },
     "warnings": {
       "items": {
-        "type": "string"
+        "$ref": "#/$defs/ReportWarning"
       },
       "title": "Warnings",
       "type": "array"
@@ -125,7 +222,7 @@
     "error": {
       "anyOf": [
         {
-          "$ref": "#/$defs/ScanFailure"
+          "$ref": "#/$defs/ApiErrorBody"
         },
         {
           "type": "null"

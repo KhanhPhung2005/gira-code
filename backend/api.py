@@ -5,18 +5,32 @@ import secrets
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from backend.api_contracts import ScanRequest, ScanAccepted, ScanReused, ScanStatus, ScanResult, Health
+from backend.api_contracts import ScanRequest, ScanAccepted, ScanReused, ScanStatus, ScanResult, Health, ReportWarning
 from backend.scan_history import git, scan
 
 
-def create_app(repository: Path, token: str, runner=scan):
+DEFAULT_REPOSITORY_ID = UUID("5f1c2b1a-7c3e-4a5b-9d10-0a1b2c3d4e5f")
+
+
+def report_warning(code, path=None):
+    messages = {
+        "DIRTY_WORKING_TREE": "Only the pinned commit is analyzed; uncommitted changes are excluded.",
+        "BINARY_DIFF": "Binary diff cannot be counted as line changes.",
+        "NON_UTF8_PATH": "A non-UTF-8 path was skipped.",
+        "NUMSTAT_UNREADABLE": "A Git numstat record could not be read.",
+    }
+    return ReportWarning(code=code, severity="warning", scope="file" if path else "report",
+                         message=messages.get(code, "A Git history warning was reported."), file_path=path)
+
+
+def create_app(repository: Path, token: str, runner=scan, repository_id=DEFAULT_REPOSITORY_ID):
     if not token:
         raise ValueError("A nonempty session token is required")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -53,9 +67,9 @@ def create_app(repository: Path, token: str, runner=scan):
         try:
             metrics = runner(repo, job["sha"])
             result = ScanResult(result_schema_version="git-report-s1-v1", feature_schema_version="file-git-v1-draft",
-                                scan_id=scan_id, repository_id="workspace", revision=job["request"].revision,
+                                scan_id=scan_id, repository_id=repository_id, revision=job["request"].revision,
                                 full_commit_hash=job["sha"], files=metrics["files"],
-                                warnings=job["warnings"] + metrics["warnings"])
+                                warnings=job["warnings"] + [report_warning(w["code"], w.get("path")) for w in metrics["warnings"]])
             job["result"] = result
             job["status"] = job["status"].model_copy(update=dict(status="completed", phase="completed",
                 progress_percent=100, processed_files=len(result.files), total_files=len(result.files), warnings=result.warnings))
@@ -66,24 +80,24 @@ def create_app(repository: Path, token: str, runner=scan):
 
     @app.post("/api/v1/scans")
     def submit(body: ScanRequest, background: BackgroundTasks):
-        if (body.repository_id, body.model_id, body.configuration_id) != ("workspace", "git-metrics-only", "python-mvp-v1"):
+        if (body.repository_id, body.model_id, body.configuration_id) != (repository_id, "git-metrics-only", "python-mvp-v1"):
             return error("VALIDATION_ERROR", "Unsupported repository, model or configuration ID.", 422)
         try:
             git(repo, "rev-parse", "--show-toplevel")
         except (subprocess.CalledProcessError, OSError):
             return error("WORKSPACE_NOT_GIT", "The workspace is not a Git repository.", 422)
         try:
-            sha = git(repo, "rev-parse", "--verify", "--end-of-options", f"{body.revision}^{{commit}}").strip()
+            sha = git(repo, "rev-parse", "--verify", "--end-of-options", f"{body.revision}^{{commit}}").decode("ascii").strip()
             dirty = bool(git(repo, "status", "--porcelain"))
         except subprocess.CalledProcessError:
             return error("REVISION_INVALID", "The requested Git revision does not exist.", 422)
-        warnings = ["DIRTY_WORKING_TREE"] if dirty else []
+        warnings = [report_warning("DIRTY_WORKING_TREE")] if dirty else []
         if body.reuse_completed:
             for sid, job in list(jobs.items()):
                 if (job["sha"] == sha and job["status"].status == "completed"
                         and job["warnings"] == warnings):
                     return ScanReused(scan_id=sid, status="completed", reused=True, full_commit_hash=sha,
-                                      result_url=f"/api/v1/scans/{sid}/result")
+                                      status_url=f"/api/v1/scans/{sid}", result_url=f"/api/v1/scans/{sid}/result")
         sid = uuid4()
         jobs[sid] = dict(sha=sha, request=body, warnings=warnings,
                         status=ScanStatus(scan_id=sid, status="accepted", processed_files=0, warnings=warnings))
@@ -120,8 +134,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--repository", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--repository-id", type=UUID, default=DEFAULT_REPOSITORY_ID)
     args = parser.parse_args()
-    uvicorn.run(create_app(args.repository, os.environ.get("GIRA_SESSION_TOKEN", "")), host="127.0.0.1", port=args.port)
+    uvicorn.run(create_app(args.repository, os.environ.get("GIRA_SESSION_TOKEN", ""), repository_id=args.repository_id), host="127.0.0.1", port=args.port)
 
 
 if __name__ == "__main__":

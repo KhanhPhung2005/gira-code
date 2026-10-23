@@ -64,14 +64,14 @@ release gate gây WORKER_FAILED và result vẫn 409. Startup tối đa 15 giây
   scheduler. `timed_out` chỉ còn là model draft cũ, không tuyên bố HTTP đã phát trạng thái này.
 - Restart có kiểm tra ở route và process HTTP qua test_http_session_lifecycle; token cũ bị từ chối, scan cũ trả 404. Workspace-not-Git cũng được kiểm tra qua process HTTP. Chưa kiểm tra crash recovery.
 - Chưa kiểm chứng VS Code extension/webview thật, repo lớn, concurrency/load,
-  crash recovery và policy nhãn. Rename đã có regression test theo đường dẫn, chưa nối lịch sử xuyên rename; khoảng trắng/Unicode đã có test.
+  crash recovery và policy nhãn. Sau merge develop, rename nối lịch sử theo heuristic -M50%; khoảng trắng/Unicode có regression test.
 - Baseline/threshold/positive-negative chưa được nhóm/thầy xác nhận: pending.
 
 Dương dùng `backend/fixtures/api-v1/*.json`; mapping màn hình và trường pending tại
 [API_CONTRACT_EXAMPLES.md](API_CONTRACT_EXAMPLES.md). Nhật/Dương cần review contract,
 empty/error/progress/null UI, session và persistence trước khi chốt task.
 
-## Kiểm chứng trực tiếp sau sửa — 2026-10-23
+## Kết quả lịch sử trước merge develop — 2026-10-23
 
 Lệnh PowerShell thực chạy từ root checkout (thư mục tạm nằm ngoài OneDrive):
 
@@ -95,7 +95,7 @@ Không dùng các lần chạy bị dừng làm bằng chứng pass.
 Bốn ca bổ sung:
 - Sạch → dirty: không reuse snapshot sạch; tạo scan mới có warning.
 - Dirty → sạch: không reuse snapshot dirty; report lịch sử không bị sửa.
-- Rename: chỉ đếm lịch sử theo tên hiện tại; commit rename tính như thêm nội dung.
+- Trước merge: rename chỉ đếm tên hiện tại. Sau merge: test này được cập nhật để giữ lịch sử tên cũ, không tăng churn cho rename thuần.
 - Tên file có khoảng trắng và Unicode: đọc đúng nhờ UTF-8 và NUL-delimited Git output.
 
 Path cấm dấu ':' trong JSON Schema/Pydantic; status dùng AwareDatetime và từ chối
@@ -105,3 +105,24 @@ Function vẫn design-only, report HTTP vẫn functions=null/risk_score=null.
 
 FE TypeScript chưa có trong checkout này. Review Nhật–Dương, baseline/policy nhãn
 và nghiệm thu của Tú/Phụng vẫn pending, chưa đánh dấu Done.
+
+
+## Kiểm chứng merge develop vào feature/sprint1-backend — 2026-10-23
+
+- HEAD trước merge: 34595d1; origin/develop: f964808. Working tree sạch trước merge.
+- Merge --no-commit --no-ff; chưa tạo commit hoặc push.
+- Giữ scanner bytes/NUL, môi trường Git hạn chế, rename -M50% của develop;
+  nối HTTP engine, reuse/dirty, feature/result schemas và fixture của feature.
+- Đồng bộ repository UUID, SHA-1/SHA-256, structured warning, nullable error request_id,
+  status_url/result_url; giữ kiểm tra timezone và processed_files <= total_files.
+- Git fixture pin core.autocrlf=false và ghi LF để không báo dirty giả khi scanner
+  chủ động bỏ qua cấu hình Git global. Không giảm assertion hoặc bỏ test lỗi.
+- Thêm test API cho rename Unicode + binary warning, kiểm tra cả status/result.
+- Lệnh: `.venv\Scripts\python.exe -m pytest backend/tests -q --basetemp=<thư-mục-mới>/pytest -p no:cacheprovider --tb=short`.
+  TEMP/TMP đặt vào thư mục mới ngoài checkout/OneDrive; socket loopback được phép.
+- Kết quả thực tế: **59 passed, 1 skipped, 1 warning in 55.29s**, exit 0.
+- Skip: symlink cần quyền Windows. Warning: StarletteDeprecationWarning HTTPX adapter.
+- Không có extension/package.json trong checkout; chưa có build/test FE.
+- Các số 40 passed phía trên là lịch sử trước merge, không phải kết quả hiện tại.
+- Thay đổi JSON chưa phát hành vẫn dùng API v1/draft; FE cần tải lại fixture/schema
+  và review trước khi sử dụng. Không khẳng định tương thích với JSON cũ.

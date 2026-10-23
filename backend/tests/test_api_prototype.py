@@ -40,9 +40,11 @@ def repository(tmp_path):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(tmp_path), *args], text=True).strip()
     git("init")
+    git("config", "core.autocrlf", "false")
+    git("config", "commit.gpgsign", "false")
     git("config", "user.name", "Contract Test")
     git("config", "user.email", "test@example.test")
-    (tmp_path / "sample.py").write_text("value = 1\nprint(value)\n", encoding="utf-8")
+    (tmp_path / "sample.py").write_text("value = 1\nprint(value)\n", encoding="utf-8", newline="\n")
     git("add", ".")
     git("commit", "-m", "fixture")
     return tmp_path, git("rev-parse", "HEAD")
@@ -141,9 +143,9 @@ def test_workspace_and_dirty(repository, tmp_path):
     (repo / "sample.py").write_text("dirty\n", encoding="utf-8")
     with TestClient(create_app(repo, "test-token"), headers={"Authorization": "Bearer test-token"}) as client:
         url = client.post("/api/v1/scans", json=fixture("request")).json()["status_url"]
-        assert client.get(url).json()["warnings"] == ["DIRTY_WORKING_TREE"]
+        assert client.get(url).json()["warnings"] == fixture("warning-dirty")["warnings"]
         result = client.get(url + "/result").json()
-        assert result["warnings"] == ["DIRTY_WORKING_TREE"]
+        assert result["warnings"] == fixture("warning-dirty")["warnings"]
         assert result["files"] == fixture("result-success")["files"]
 
 
@@ -188,7 +190,7 @@ def test_http_process(repository):
             assert client.get(reused.json()["result_url"]).status_code == 200
             (repo / "sample.py").write_text("uncommitted\n", encoding="utf-8")
             url, status = submit_and_wait(fixture("request"))
-            assert status["warnings"] == ["DIRTY_WORKING_TREE"]
+            assert status["warnings"] == fixture("warning-dirty")["warnings"]
             dirty = client.get(url + "/result").json()
             expected = fixture("warning-dirty")
             dirty["scan_id"] = expected["scan_id"]
@@ -293,7 +295,7 @@ uvicorn.run(create_app(Path(sys.argv[1]), "test-token", runner=worker), host="12
                 assert time.monotonic() < deadline
                 time.sleep(.02)
             assert_status_fixture(response.json(), "status-failed", accepted.scan_id)
-            assert status.error.model_dump() == fixture("status-failed")["error"]
+            assert status.error.model_dump(mode="json") == fixture("status-failed")["error"]
             assert_error(client.get(accepted.status_url + "/result"), 409, "error-result")
     finally:
         gate.touch()
@@ -426,15 +428,42 @@ def test_reuse_respects_dirty_snapshot(repository, initial_dirty):
     with TestClient(create_app(repo, "test-token"), headers={"Authorization": "Bearer test-token"}) as client:
         first = client.post("/api/v1/scans", json=fixture("request")).json()
         old = client.get(first["status_url"] + "/result").json()
-        assert old["warnings"] == (["DIRTY_WORKING_TREE"] if initial_dirty else [])
+        assert old["warnings"] == (fixture("warning-dirty")["warnings"] if initial_dirty else [])
         source.write_bytes(original if initial_dirty else b"dirty\n")
         response = client.post("/api/v1/scans", json={**fixture("request"), "reuse_completed": True})
         assert response.status_code == 202
         second = response.json()
         assert second["scan_id"] != first["scan_id"]
         new = client.get(second["status_url"] + "/result").json()
-        assert new["warnings"] == ([] if initial_dirty else ["DIRTY_WORKING_TREE"])
+        assert new["warnings"] == ([] if initial_dirty else fixture("warning-dirty")["warnings"])
         assert client.get(first["status_url"] + "/result").json() == old
         reused = client.post("/api/v1/scans", json={**fixture("request"), "reuse_completed": True})
         assert reused.status_code == 200
         assert reused.json()["scan_id"] == second["scan_id"]
+
+
+def test_report_integrates_rename_and_binary_warning(repository):
+    repo, _ = repository
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+    git("mv", "sample.py", "tên mới.py")
+    (repo / "binary.py").write_bytes(b"\0binary")
+    git("add", ".")
+    git("commit", "-m", "rename and binary fixture")
+    with TestClient(create_app(repo, "test-token"), headers={"Authorization": "Bearer test-token"}) as client:
+        accepted = client.post("/api/v1/scans", json=fixture("request"))
+        assert accepted.status_code == 202
+        url = accepted.json()["status_url"]
+        response = client.get(url + "/result")
+        assert response.status_code == 200
+        report = ScanResult.model_validate_json(response.content)
+        assert len(report.files) == 1
+        assert report.files[0].path == "tên mới.py"
+        assert report.files[0].churn == 2
+        assert report.files[0].touching_commits == 2
+        assert len(report.warnings) == 1
+        warning = report.warnings[0]
+        assert warning.code == "BINARY_DIFF"
+        assert warning.scope == "file"
+        assert warning.file_path == "binary.py"
+        assert client.get(url).json()["warnings"] == response.json()["warnings"]

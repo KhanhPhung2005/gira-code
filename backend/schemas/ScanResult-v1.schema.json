@@ -55,6 +55,85 @@
       ],
       "title": "FileFeatures",
       "type": "object"
+    },
+    "ReportWarning": {
+      "additionalProperties": false,
+      "description": "Structured warning (doc 05 `Warning`): a stable code, never a free-text-only string.",
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "report",
+            "file",
+            "function"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "title": "Message",
+          "type": "string"
+        },
+        "file_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Path"
+        },
+        "function_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Function Key"
+        },
+        "next_action": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Action"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "scope",
+        "message"
+      ],
+      "title": "ReportWarning",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -75,6 +154,7 @@
       "type": "string"
     },
     "repository_id": {
+      "format": "uuid",
       "title": "Repository Id",
       "type": "string"
     },
@@ -83,7 +163,7 @@
       "type": "string"
     },
     "full_commit_hash": {
-      "pattern": "^[0-9a-f]{40}$",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
       "title": "Full Commit Hash",
       "type": "string"
     },
@@ -96,7 +176,7 @@
     },
     "warnings": {
       "items": {
-        "type": "string"
+        "$ref": "#/$defs/ReportWarning"
       },
       "title": "Warnings",
       "type": "array"

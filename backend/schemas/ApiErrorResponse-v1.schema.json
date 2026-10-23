@@ -14,18 +14,23 @@
           "type": "string"
         },
         "request_id": {
-          "format": "uuid",
-          "title": "Request Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Id"
         },
         "retryable": {
           "title": "Retryable",
           "type": "boolean"
         },
         "details": {
-          "additionalProperties": {
-            "type": "string"
-          },
+          "additionalProperties": true,
           "title": "Details",
           "type": "object"
         }

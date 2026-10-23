@@ -11,6 +11,8 @@
   "error": {
     "code": "WORKER_FAILED",
     "message": "The scan could not be completed.",
-    "retryable": false
+    "retryable": false,
+    "request_id": null,
+    "details": {}
   }
 }

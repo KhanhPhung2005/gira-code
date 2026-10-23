@@ -2,7 +2,7 @@
   "result_schema_version": "git-report-s1-v1",
   "feature_schema_version": "file-git-v1-draft",
   "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
-  "repository_id": "workspace",
+  "repository_id": "5f1c2b1a-7c3e-4a5b-9d10-0a1b2c3d4e5f",
   "revision": "HEAD",
   "full_commit_hash": "24d0dac9862718b7024ea27a9b886069c7b00dd8",
   "files": [

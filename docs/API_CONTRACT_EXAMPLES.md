@@ -54,22 +54,22 @@ Polling có thể bỏ qua trạng thái ngắn; không giả định FE sẽ th
 
 Pydantic là model thực thi tại `backend/api_contracts.py`. JSON Schema snapshot ở
 `backend/schemas/`; `file-git-v1-draft.schema.json` là draft feature schema Task 1.10.
-Mọi model cấm trường lạ và ép kiểu ngầm. UUID/datetime trên wire là chuỗi JSON.
+Mọi model cấm trường lạ; request/status chấp nhận UUID/datetime đã JSON-decode. Boolean phải là boolean thật, bộ đếm phải là số nguyên; feature metrics vẫn strict. UUID/datetime trên wire là chuỗi JSON.
 Các fixture là nguồn mẫu dùng chung, không copy body vào tài liệu.
 
 | Model / trường | Bắt buộc, nullable, ý nghĩa |
 | --- | --- |
-| Request: repository_id, revision, model_id, configuration_id, reuse_completed | Tất cả bắt buộc; không null. Prototype chỉ hỗ trợ `workspace`, revision Git có thể resolve, `git-metrics-only`, `python-mvp-v1`, boolean thật. |
-| Accepted: scan_id, status, reused, full_commit_hash, status_url | Tất cả bắt buộc; status=accepted, reused=false; hash 40 ký tự hex sau resolve commit. |
-| Reused: scan_id, status, reused, full_commit_hash, result_url | Tất cả bắt buộc; completed/true. Cache theo commit đã resolve trong cùng workspace/model/config cố định. |
+| Request: repository_id, revision, model_id, configuration_id, reuse_completed | repository_id là UUID; prototype mặc định `5f1c2b1a-7c3e-4a5b-9d10-0a1b2c3d4e5f`, có thể cấu hình bằng --repository-id khi start, chưa có đăng ký repository. Model/config là `git-metrics-only`/`python-mvp-v1`. reuse_completed mặc định true; revision phải là ref hợp lệ, không khoảng trắng, option hoặc `..`. |
+| Accepted: scan_id, status, reused, full_commit_hash, status_url | Tất cả bắt buộc; status=accepted, reused=false; hash 40 hoặc 64 ký tự hex sau resolve commit. |
+| Reused: scan_id, status, reused, full_commit_hash, status_url, result_url | Tất cả bắt buộc; completed/true. Cache theo commit đã resolve và snapshot dirty trong cùng repository/model/config cố định. |
 | Status: scan_id, status, processed_files | Bắt buộc; processed_files là số file đã có output, không phải % thời gian. |
 | Status: phase, progress_percent, total_files, started_at, deadline_at | Tùy chọn, mặc định null; timestamp UTC có timezone; % 0–100. Prototype không có deadline/cancellation; deadline_at luôn null. |
 | Status: warnings, error | Tùy chọn, mặc định [] và null. failed/timed_out bắt buộc error; các trạng thái khác cấm error. |
-| Result: result_schema_version, feature_schema_version | Bắt buộc; `git-report-s1-v1`, `file-git-v1-draft`; khác với CLI `git-metrics-demo-1`. |
+| Result: result_schema_version, feature_schema_version | Bắt buộc; `git-report-s1-v1`, `file-git-v1-draft`; khác với CLI `git-metrics-demo-2`. |
 | Result: scan_id, repository_id, revision, full_commit_hash, files, warnings | Bắt buộc; revision là chuỗi đầu vào của scan gốc, hash là commit đã pin. Reuse giữ provenance scan gốc, có thể khác alias revision request mới. |
 | File: path, added_lines, deleted_lines, churn, touching_commits, contributor_count | Bắt buộc, không null; số nguyên không âm; churn=added+deleted. Path tương đối repo, `/` phân cách; cấm absolute/backslash/`..`. |
 | File: risk_score, functions | Tùy chọn, mặc định null; hiện chỉ chấp nhận null vì chưa triển khai scoring/phân tích hàm. |
-| Error: code, message, request_id, retryable; details | Bốn trường đầu bắt buộc; details tùy chọn mặc định {}; hiện retryable=false. |
+| Error: code, message, request_id, retryable; details | Bốn trường đầu bắt buộc; request_id nullable cho worker; details nhận giá trị JSON, mặc định {}; prototype hiện retryable=false. |
 | Health: status, api_version, engine_mode | Bắt buộc, ready/v1/git-metrics-prototype. |
 
 Null nghĩa chưa có/không hỗ trợ/không biết; 0 nghĩa đo được bằng 0.
@@ -77,8 +77,7 @@ Không đổi risk_score null thành 0 hoặc nhãn negative. `files: []` là sc
 không có Python file có metrics; `functions: null` không phải đã phân tích mà không thấy hàm.
 CLI chỉ tính Python file còn tồn tại ở revision và có numstat đọc được; lịch sử không gồm
 merge commits. Không phải LOC hiện tại, complexity hay dự đoán bug. `touching_commits`
-kế thừa cách đếm numstat của collector; rename chưa nối lịch sử tên cũ; đường dẫn được đọc UTF-8/NUL.
-Rename là giới hạn cần review trước production.
+đếm mỗi commit một lần cho mỗi file, có nối lịch sử rename theo ngưỡng -M50%; đường dẫn đọc bằng bytes/NUL rồi decode UTF-8. Symlink/submodule bị loại. Rename thuần không tăng churn nhưng vẫn tăng touching_commits.
 
 ## Trạng thái, lỗi, cảnh báo
 
@@ -100,8 +99,7 @@ processed_files=total_files=len(files). Worker có thể kết thúc trước l�
 | WORKER_FAILED | Status HTTP 200 sau POST 202 | Hiện lỗi scan, không hiển thị report thành công mới |
 | DIRTY_WORKING_TREE | warnings ở status/result | Báo chỉ phân tích commit đã pin, bỏ qua sửa đổi chưa commit |
 
-Collector còn có warning văn bản từ numstat/binary; FE phải hiển thị fallback cho chuỗi
-warning chưa biết, không xem warning là scan thất bại. Dirty kiểm tra lúc submit;
+Collector trả warning code/path/commit; API chuyển thành ReportWarning có code, severity, scope, message, file_path, function_key, next_action. FE hiển thị message và fallback cho code lạ; không xem warning là scan thất bại. Dirty kiểm tra lúc submit;
 Git metrics chạy theo SHA, không đọc nội dung sửa đổi chưa commit.
 
 ## Bàn giao cho Dương và persistence
@@ -117,7 +115,7 @@ khi chuẩn hóa hai trường ID/hash để so sánh report với fixture.
 | Thanh tiến độ/phase | status, phase, progress_percent; null → indeterminate |
 | Số file | processed_files, total_files; null → chưa biết |
 | Danh sách report | files[].path và năm Git metrics |
-| Nhãn chưa commit | warnings chứa DIRTY_WORKING_TREE |
+| Nhãn chưa commit | warnings[].code bằng DIRTY_WORKING_TREE |
 | Revision đang xem | revision + full_commit_hash; không dùng HEAD làm SHA |
 | Điểm/nhãn risk | risk_score=null; hiện trạng thái chưa hỗ trợ |
 | Điều hướng hàm | Chưa hỗ trợ HTTP; chỉ `design-only-functions.json` |
@@ -150,8 +148,7 @@ Reuse chỉ áp dụng khi SHA và snapshot cảnh báo dirty lúc submit trùng
 Nếu trạng thái sạch/dirty thay đổi, POST trả 202 tạo scan mới; report cũ không bị sửa.
 FE xử lý cả 200 reused và 202 accepted dù request có reuse_completed=true.
 Collector đọc đường dẫn UTF-8 bằng bản ghi NUL, hỗ trợ khoảng trắng và Unicode.
-Rename vẫn tính theo đường dẫn hiện tại với --no-renames: không nối lịch sử tên cũ;
-commit rename được tính như thêm toàn bộ nội dung tại tên mới. Đây là giới hạn prototype.
+Rename được nối lịch sử bằng -M50%; không cộng lại toàn bộ nội dung khi rename thuần. Heuristic có thể không nhận ra rename nếu nội dung thay đổi nhiều.
 
 ## Bản ghi review Nhật–Dương
 
@@ -164,3 +161,17 @@ commit rename được tính như thêm toàn bộ nội dung tại tên mới. 
 | Function | Chỉ design-only, line 1-based inclusive | Preview tách report thật | Chưa chốt | Chưa có | pending |
 | Persistence | In-memory cho prototype | Thông báo mất scan khi restart | Chưa chốt | Chưa có | pending |
 | Baseline/policy nhãn | Chờ nhóm/thầy | Không suy diễn risk từ null | Chưa chốt | Chưa có | pending |
+
+
+## Tích hợp develop vào feature (chờ review)
+
+- Scanner trả bytes ở helper git(); API decode SHA thành ASCII trước khi tạo model.
+- Warnings ở status/result đều là ReportWarning có cấu trúc, không còn chuỗi.
+- Error details cho phép giá trị JSON; request_id có thể null cho lỗi worker.
+- ScanAccepted dùng chung envelope accepted/completed; ScanReused giữ tên model riêng,
+  có cả status_url và result_url. Response mới có result_url=null.
+- Timestamp vẫn phải có timezone; processed_files không được vượt total_files.
+- Không bắt buộc X-Request-ID: HTTP errors tạo UUID phía server; worker dùng null.
+  Đây là hành vi prototype thực thi, khác ví dụ thiết kế trước đây của develop.
+- JSON fixture/schema đã tái sinh; FE phải dùng bản mới sau merge này.
+- Python mục tiêu 3.12; môi trường kiểm thử hiện có 3.14. Không tuyên bố đã test 3.12.

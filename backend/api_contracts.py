@@ -1,86 +1,124 @@
-from typing import Literal
+import re
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    StrictInt,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
+
+# Git object ids are SHA-1 (40 hex) or SHA-256 (64 hex) depending on the repository.
+GitOid = Annotated[str, StringConstraints(pattern=r"^([0-9a-f]{40}|[0-9a-f]{64})$")]
+
+# A plain ref name only: it must never look like a Git option or contain whitespace/control
+# characters. The server still resolves it with `rev-parse --end-of-options`.
+_REVISION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@^~{}\-]{0,199}$")
 
 
-class ScanRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    repository_id: str = Field(min_length=1)
-    revision: str = Field(min_length=1)
-    model_id: str = Field(min_length=1)
-    configuration_id: str = Field(min_length=1)
-    reuse_completed: bool
+class Strict(BaseModel):
+    # extra="forbid" rejects unknown fields. Deliberately NOT strict=True: strict mode makes
+    # model_validate() reject JSON-decoded UUID/datetime strings.
+    model_config = ConfigDict(extra="forbid")
 
 
-class ScanAccepted(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    scan_id: UUID
-    status: Literal["accepted"]
-    reused: Literal[False]
-    full_commit_hash: str = Field(pattern=r"^[0-9a-f]{40}$")
-    status_url: str = Field(min_length=1)
-
-
-class ScanReused(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    scan_id: UUID
-    status: Literal["completed"]
-    reused: Literal[True]
-    full_commit_hash: str = Field(pattern=r"^[0-9a-f]{40}$")
-    result_url: str = Field(min_length=1)
-
-
-class ScanFailure(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class ReportWarning(Strict):
+    """Structured warning (doc 05 `Warning`): a stable code, never a free-text-only string."""
 
     code: str = Field(min_length=1)
+    severity: Literal["info", "warning", "error"]
+    scope: Literal["report", "file", "function"]
+    message: str = Field(max_length=500)
+    file_path: str | None = None
+    function_key: str | None = None
+    next_action: str | None = Field(default=None, max_length=300)
+
+
+class ApiErrorBody(Strict):
+    code: str = Field(min_length=1)
     message: str = Field(min_length=1)
-    retryable: bool
+    # null for worker errors that have no originating HTTP request
+    request_id: UUID | None
+    retryable: StrictBool
+    details: dict[str, Any] = Field(default_factory=dict)
 
 
-class ScanStatus(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class ApiErrorResponse(Strict):
+    error: ApiErrorBody
 
-    scan_id: UUID
-    status: Literal["accepted", "running", "completed", "failed", "timed_out"]
-    phase: str | None = None
-    progress_percent: int | None = Field(default=None, ge=0, le=100)
-    processed_files: int = Field(ge=0)
-    total_files: int | None = Field(default=None, ge=0)
-    started_at: AwareDatetime | None = None
-    deadline_at: AwareDatetime | None = None
-    warnings: list[str] = Field(default_factory=list)
-    error: ScanFailure | None = None
+
+class ScanRequest(Strict):
+    repository_id: UUID
+    revision: str
+    model_id: str = Field(min_length=1, max_length=100)
+    configuration_id: str = Field(min_length=1, max_length=100)
+    reuse_completed: StrictBool = True
 
     @model_validator(mode="after")
-    def check_error_for_status(self):
-        if self.total_files is not None and self.processed_files > self.total_files:
-            raise ValueError("processed_files must not exceed total_files")
-        if self.status in {"failed", "timed_out"} and self.error is None:
-            raise ValueError("failed or timed_out status requires error")
-        if self.status not in {"failed", "timed_out"} and self.error is not None:
-            raise ValueError("only failed or timed_out status may contain error")
+    def _revision_is_a_plain_ref(self) -> "ScanRequest":
+        if not _REVISION.match(self.revision) or ".." in self.revision:
+            raise ValueError("revision is not an acceptable ref name")
         return self
 
 
-class ApiErrorBody(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class ScanAccepted(Strict):
+    """202 for a new scan, 200 when a completed scan is reused (reused=true)."""
 
-    code: str = Field(min_length=1)
-    message: str = Field(min_length=1)
-    request_id: UUID
-    retryable: bool
-    details: dict[str, str] = Field(default_factory=dict)
+    scan_id: UUID
+    status: Literal["accepted", "completed"]
+    reused: StrictBool
+    full_commit_hash: GitOid
+    status_url: str = Field(min_length=1)
+    result_url: str | None = None
+
+    @model_validator(mode="after")
+    def _reuse_rules(self) -> "ScanAccepted":
+        if self.reused and (self.status != "completed" or not self.result_url):
+            raise ValueError("a reused scan must be completed and carry result_url")
+        if not self.reused and (self.status != "accepted" or self.result_url):
+            raise ValueError("a new scan is accepted and has no result_url yet")
+        return self
 
 
-class ApiErrorResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class ScanStatus(Strict):
+    scan_id: UUID
+    status: Literal["accepted", "running", "completed", "failed", "timed_out"]
+    phase: str | None = None
+    progress_percent: float | None = Field(default=None, ge=0, le=100)
+    processed_files: StrictInt = Field(ge=0)
+    total_files: StrictInt | None = Field(default=None, ge=0)
+    started_at: AwareDatetime | None = None
+    deadline_at: AwareDatetime | None = None
+    warnings: list[ReportWarning] = Field(default_factory=list)
+    error: ApiErrorBody | None = None
 
-    error: ApiErrorBody
+    @model_validator(mode="after")
+    def _error_only_when_terminal_failure(self) -> "ScanStatus":
+        if self.total_files is not None and self.processed_files > self.total_files:
+            raise ValueError("processed_files must not exceed total_files")
+        failed = self.status in ("failed", "timed_out")
+        if failed and self.error is None:
+            raise ValueError("failed or timed_out status requires an error")
+        if not failed and self.error is not None:
+            raise ValueError("error is only allowed for failed or timed_out status")
+        return self
+
+
+class ScanReused(ScanAccepted):
+    status: Literal["completed"] = "completed"
+    reused: Literal[True] = True
+    result_url: str = Field(min_length=1)
+
+
+class ScanFailure(ApiErrorBody):
+    # Worker errors have no originating HTTP request ID.
+    request_id: UUID | None = None
+
 
 class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -108,11 +146,11 @@ class ScanResult(ContractModel):
     result_schema_version: Literal["git-report-s1-v1"]
     feature_schema_version: Literal["file-git-v1-draft"]
     scan_id: UUID
-    repository_id: str
+    repository_id: UUID
     revision: str
-    full_commit_hash: str = Field(pattern=r"^[0-9a-f]{40}$")
+    full_commit_hash: GitOid
     files: list[FileFeatures]
-    warnings: list[str]
+    warnings: list[ReportWarning]
 
 
 class Health(ContractModel):
