@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .test-tmp/
+node_modules/
+extension/out/
+extension/fixtures/
+*.vsix
