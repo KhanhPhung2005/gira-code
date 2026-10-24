@@ -53,7 +53,7 @@ test('registered command handles no workspace, success, duplicate scans, failure
   const folder = { name: 'demo', uri: {} };
   const api = {
     commands: { registerCommand: (name, handler) => { commands.set(name, handler); return { dispose() {} }; } },
-    workspace: { workspaceFolders: undefined, getConfiguration: () => ({ get: () => scenario }) },
+    workspace: { workspaceFolders: undefined, getConfiguration: () => ({ get: key => key === 'mode' ? 'stub' : scenario }) },
     ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
     window: {
       createOutputChannel: () => ({ appendLine: line => logs.push(line), dispose() {} }),
@@ -61,7 +61,7 @@ test('registered command handles no workspace, success, duplicate scans, failure
       showErrorMessage: async message => errors.push(message),
       showInformationMessage: async message => notices.push(message),
       showWorkspaceFolderPick: async () => chosen,
-      withProgress: async (_options, run) => run({ report() {} }),
+      withProgress: async (_options, run) => run({ report() {} }, { onCancellationRequested: () => ({ dispose() {} }) }),
       createWebviewPanel: () => {
         const panel = { webview: { html: '' }, reveal() {}, dispose() {}, onDidDispose() {} };
         panels.push(panel);
@@ -91,7 +91,8 @@ test('registered command handles no workspace, success, duplicate scans, failure
   scenario = 'failure';
   await scan();
   assert.equal(errors.length, 1);
-  assert.equal(panels[0].webview.html, previous);
+  assert.match(panels[0].webview.html, /báo cáo của lượt quét trước/);
+  assert.match(panels[0].webview.html, /sample.py/);
   scenario = 'empty';
   await scan();
   assert.match(panels[0].webview.html, /Không có file Python/);

@@ -175,3 +175,19 @@ Rename được nối lịch sử bằng -M50%; không cộng lại toàn bộ n
   Đây là hành vi prototype thực thi, khác ví dụ thiết kế trước đây của develop.
 - JSON fixture/schema đã tái sinh; FE phải dùng bản mới sau merge này.
 - Python mục tiêu 3.12; môi trường kiểm thử hiện có 3.14. Không tuyên bố đã test 3.12.
+
+## Sprint 2: repository binding discovery
+
+`GET /api/v1/repository` yêu cầu cùng bearer session token như các route khác. Response 200 gồm:
+
+```json
+{
+  "repository_id": "5f1c2b1a-7c3e-4a5b-9d10-0a1b2c3d4e5f",
+  "root_path": "C:/Projects/example",
+  "warnings": []
+}
+```
+
+`root_path` là đường dẫn Git root tuyệt đối đã resolve trên máy chạy backend (giá trị ví dụ ở trên chỉ minh họa). `warnings` dùng cấu trúc ReportWarning hiện có; dirty working tree trả DIRTY_WORKING_TREE. Repo không Git hoặc không truy cập được trả 422/WORKSPACE_NOT_GIT; token sai trả 401/TOKEN_INVALID. Endpoint không kiểm revision; revision được xác nhận ở POST /scans như trước.
+
+Extension so sánh root này với workspace local trước khi gửi repository_id vào ScanRequest. Không gửi đường dẫn workspace để yêu cầu backend chuyển repo. Backend hiện chỉ phục vụ repository được truyền khi startup. Endpoint là bổ sung cho Sprint 2; không đổi schema/fixtures của các response Sprint 1.

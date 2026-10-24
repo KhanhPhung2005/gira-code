@@ -60,6 +60,17 @@ def create_app(repository: Path, token: str, runner=scan, repository_id=DEFAULT_
     def health():
         return Health(status="ready", api_version="v1", engine_mode="git-metrics-prototype")
 
+    @app.get("/api/v1/repository")
+    def repository_info():
+        """Authenticated binding discovery for the thin extension (Sprint 2)."""
+        try:
+            root = git(repo, "rev-parse", "--show-toplevel").decode("utf-8").strip()
+            dirty = bool(git(repo, "status", "--porcelain"))
+        except (subprocess.CalledProcessError, OSError, UnicodeError):
+            return error("WORKSPACE_NOT_GIT", "The workspace is not a Git repository.", 422)
+        return {"repository_id": str(repository_id), "root_path": str(Path(root).resolve()),
+                "warnings": [report_warning("DIRTY_WORKING_TREE").model_dump()] if dirty else []}
+
     def work(scan_id):
         job = jobs[scan_id]
         job["status"] = ScanStatus(scan_id=scan_id, status="running", phase="collecting_git_metrics",

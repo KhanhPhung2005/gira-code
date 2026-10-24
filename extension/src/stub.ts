@@ -20,7 +20,8 @@ export interface ScanResult {
 }
 export interface ScanStatus {
   scan_id: string;
-  status: 'accepted' | 'running' | 'completed' | 'failed';
+  status: 'accepted' | 'running' | 'completed' | 'failed' | 'timed_out';
+  warnings?: Array<{code: string; message: string}>;
   progress_percent?: number | null;
   processed_files?: number;
   total_files?: number | null;
