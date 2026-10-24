@@ -15,7 +15,7 @@ from backend.api_contracts import (
 
 
 VALID = {
-    "repository_id": "repo-demo",
+    "repository_id": "5f1c2b1a-7c3e-4a5b-9d10-0a1b2c3d4e5f",
     "revision": "HEAD",
     "model_id": "model-demo",
     "configuration_id": "python-mvp-v1",
@@ -33,10 +33,60 @@ def test_valid_scan_request():
     {"unexpected": 1},
     {"reuse_completed": "false"},
     {"revision": ""},
+    {"revision": "--upload-pack=evil"},
+    {"revision": "-x"},
+    {"revision": "two words"},
+    {"revision": "a..b"},
+    {"revision": "line\nbreak"},
+    {"repository_id": "repo-demo"},
 ])
 def test_invalid_scan_request(changes):
     with pytest.raises(ValidationError):
         ScanRequest.model_validate({**VALID, **changes})
+
+
+def test_reuse_completed_defaults_to_true():
+    data = {key: value for key, value in VALID.items() if key != "reuse_completed"}
+    assert ScanRequest.model_validate(data).reuse_completed is True
+
+
+def test_contracts_accept_json_decoded_values():
+    # uuid and datetime arrive as strings after json.loads; strict mode used to reject them
+    accepted = ScanAccepted.model_validate({
+        "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+        "status": "accepted",
+        "reused": False,
+        "full_commit_hash": "24d0dac9862718b7024ea27a9b886069c7b00dd8",
+        "status_url": "/api/v1/scans/d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+    })
+    assert isinstance(accepted.scan_id, UUID)
+
+
+def test_reused_scan_is_completed_and_has_result_url():
+    scan_id = UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64")
+    common = dict(
+        scan_id=scan_id,
+        full_commit_hash="24d0dac9862718b7024ea27a9b886069c7b00dd8",
+        status_url=f"/api/v1/scans/{scan_id}",
+    )
+    reused = ScanAccepted(
+        **common, status="completed", reused=True, result_url=f"/api/v1/scans/{scan_id}/result"
+    )
+    assert reused.model_dump(mode="json")["reused"] is True
+    with pytest.raises(ValidationError):
+        ScanAccepted(**common, status="completed", reused=True)  # missing result_url
+    with pytest.raises(ValidationError):
+        ScanAccepted(**common, status="accepted", reused=True, result_url="/x")
+
+
+def test_scan_accepted_supports_sha256_object_ids():
+    ScanAccepted(
+        scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+        status="accepted",
+        reused=False,
+        full_commit_hash="a" * 64,
+        status_url="/api/v1/scans/example",
+    )
 
 
 def test_scan_accepted_serializes_to_json():
@@ -74,6 +124,7 @@ def test_scan_reused_serializes_to_json():
         status="completed",
         reused=True,
         full_commit_hash="24d0dac9862718b7024ea27a9b886069c7b00dd8",
+        status_url=f"/api/v1/scans/{scan_id}",
         result_url=f"/api/v1/scans/{scan_id}/result",
     )
 
@@ -200,3 +251,52 @@ def test_api_error_rejects_text_retryable():
             request_id=UUID("79fe197c-9955-4429-a706-b81330d29a07"),
             retryable="false",
         )
+
+
+def test_failed_scan_status_requires_an_error():
+    scan_id = UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64")
+    with pytest.raises(ValidationError):
+        ScanStatus(scan_id=scan_id, status="failed", processed_files=3)
+    failed = ScanStatus(
+        scan_id=scan_id,
+        status="timed_out",
+        processed_files=3,
+        error=ApiErrorBody(
+            code="SCAN_TIMEOUT", message="The scan exceeded its time limit.",
+            request_id=None, retryable=True,
+        ),
+    )
+    assert failed.model_dump(mode="json")["error"]["code"] == "SCAN_TIMEOUT"
+    with pytest.raises(ValidationError):  # a running scan must not carry an error
+        ScanStatus(scan_id=scan_id, status="running", processed_files=0, error=failed.error)
+
+
+def test_scan_status_accepts_fractional_progress_and_structured_warnings():
+    status = ScanStatus(
+        scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+        status="running",
+        processed_files=1,
+        progress_percent=12.5,
+        warnings=[{
+            "code": "HISTORY_INCOMPLETE",
+            "severity": "warning",
+            "scope": "report",
+            "message": "Shallow clone: history-based features are lower bounds.",
+        }],
+    )
+    assert status.warnings[0].code == "HISTORY_INCOMPLETE"
+    with pytest.raises(ValidationError):  # free-text warning strings are no longer accepted
+        ScanStatus(
+            scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+            status="running", processed_files=0, warnings=["some text"],
+        )
+
+
+def test_api_error_allows_null_request_id_and_non_string_details():
+    body = ApiErrorBody(
+        code="AUTH_REQUIRED", message="Authentication is required.",
+        request_id=None, retryable=False, details={"limit": 200, "fields": ["revision"]},
+    )
+    payload = body.model_dump(mode="json")
+    assert payload["request_id"] is None
+    assert payload["details"]["limit"] == 200

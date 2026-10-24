@@ -1,0 +1,56 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*[\\\\:])(?!.*(?:^|/)\\.\\.(?:/|$)).+",
+      "title": "Path",
+      "type": "string"
+    },
+    "added_lines": {
+      "minimum": 0,
+      "title": "Added Lines",
+      "type": "integer"
+    },
+    "deleted_lines": {
+      "minimum": 0,
+      "title": "Deleted Lines",
+      "type": "integer"
+    },
+    "churn": {
+      "minimum": 0,
+      "title": "Churn",
+      "type": "integer"
+    },
+    "touching_commits": {
+      "minimum": 0,
+      "title": "Touching Commits",
+      "type": "integer"
+    },
+    "contributor_count": {
+      "minimum": 0,
+      "title": "Contributor Count",
+      "type": "integer"
+    },
+    "risk_score": {
+      "default": null,
+      "title": "Risk Score",
+      "type": "null"
+    },
+    "functions": {
+      "default": null,
+      "title": "Functions",
+      "type": "null"
+    }
+  },
+  "required": [
+    "path",
+    "added_lines",
+    "deleted_lines",
+    "churn",
+    "touching_commits",
+    "contributor_count"
+  ],
+  "title": "FileFeatures",
+  "type": "object"
+}
