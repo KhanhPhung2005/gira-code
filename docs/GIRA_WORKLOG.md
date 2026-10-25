@@ -932,3 +932,28 @@ Một phiên dài có thể có nhiều bản ghi theo mốc thay đổi. Khi đ
 ### 2026-10-22 — Codex — CK-005 — Start / Stop (việc độc lập khi chờ review)
 - Người dùng cho biết chưa có phản hồi review nhóm. Chọn lát cắt CK-005 thuộc phần Nhật: kiểm nhánh lỗi đường dẫn repository không tồn tại bằng CLI, một việc có thể làm độc lập trong lúc CK-032/CK-034 chờ review. Repo hiện `main...origin/main`, working tree sạch; `backend/scan_history.py` có kiểm `repo.is_dir()` và test hiện tại mới bao phủ revision không hợp lệ.
 - Chưa chạy lệnh mới trong lượt này; hướng dẫn người dùng chạy CLI với đường dẫn không tồn tại và kiểm `$LASTEXITCODE`. CK-005 giữ `[ ]`; cần lưu output thực và bổ sung automated test trước khi tính Done.
+
+### 2026-10-24 — Codex/Dương — Sprint 2 task 2.20–2.21 — Triển khai trực tiếp repo GitHub
+- Người dùng xác nhận repo đích: C:/Users/PC/OneDrive/Máy tính/GIRA/gira-code, nhánh feature/sprint1-extension. Working tree sạch trước khi sửa. Đối chiếu các file code với nền Sprint 1 trước khi áp dụng; giữ phần README và lịch sử worklog hiện có.
+- Task 2.20: thêm HTTP client health/repository/submit/status/result; session token lưu trong VS Code SecretStorage; kiểm tra repository root/repository_id, SHA và response contract; hỗ trợ reuse kết quả. Thêm endpoint backend GET /api/v1/repository có xác thực để xác nhận đúng repo.
+- Task 2.21: hiển thị validation, tiến trình thật (null không giả phần trăm), cảnh báo dirty, lỗi token/revision/repo/worker, timeout và dừng polling. Giữ báo cáo cũ với nhãn khi scan mới thất bại; chặn Scan lặp, hỗ trợ chọn multi-root.
+- Cập nhật report, manifest mặc định service, F5 Sprint 2 Service, README hướng dẫn chạy backend/token; giữ stub Sprint 1 làm chế độ demo. Backend khởi động thủ công; Cancel chỉ dừng chờ, không hủy worker.
+- Đã thêm bộ test client HTTP, lệnh service qua mock VS Code API và tích hợp TypeScript → Uvicorn → Git thật. Code đã kiểm thử ở thư mục Tài liệu trước đây; đang chạy lại trực tiếp tại repo này, chưa kết luận kết quả ở repo này.
+- Không xuất ZIP, không thay .git, không commit/push. Thay đổi nằm trực tiếp trong repo được người dùng chọn.
+
+### 2026-10-24 — Codex/Dương — Sprint 2 task 2.20–2.21 — Kiểm chứng cuối tại repo trên Máy tính
+- Repo thực hiện: C:/Users/PC/OneDrive/Máy tính/GIRA/gira-code, nhánh feature/sprint1-extension. Code đã được sửa trực tiếp tại repo này, không xuất ZIP.
+- Lần build đầu thiếu tsc do chưa cài dependency Node. Đã chạy npm --prefix extension ci theo package-lock hiện có; không đổi phiên bản thư viện.
+- npm --prefix extension test: TypeScript build thành công, 22 passed, 0 failed. Bao gồm fixture Sprint 1, HTTP loopback và lệnh service qua mock VS Code API (SecretStorage, workspace/revision, stale report, cancel/retry, trust).
+- Backend lần trước build: 61 passed, 2 skipped; chưa dùng làm bằng chứng tích hợp. Chạy lại sau build bằng .venv/Scripts/python.exe -m pytest backend/tests -q với basetemp độc lập ngoài repo: 62 passed, 1 skipped, 1 warning in 33.04s. Bài TypeScript → Uvicorn → Git thật đã thực thi và đạt; skip còn lại do quyền symlink Windows, warning do Starlette HTTPX TestClient deprecation.
+- git diff --check đạt; chỉ cảnh báo chuẩn hóa CRLF/LF. Không commit hoặc push.
+- Lần ghi kết quả trước bị hệ thống xét duyệt quyền chặn do giới hạn sử dụng và không thực thi; mục này ghi bổ sung sau khi người dùng yêu cầu tiếp tục.
+- Còn nghiệm thu UI thủ công trong Extension Development Host theo extension/README.md. Backend khởi động thủ công; Cancel dừng chờ client, không hủy worker; không có ML/phân tích cấp hàm. Chưa đánh dấu nghiệm thu Done.
+
+### 2026-10-24 — Codex/Dương — Sprint 2 2.20–2.21 — Chạy lại test theo yêu cầu
+- Thực hiện trực tiếp tại repo C:/Users/PC/OneDrive/Máy tính/GIRA/gira-code.
+- npm --prefix extension test: build TypeScript thành công; 22 passed, 0 failed, không skipped (3.01s cho test Node).
+- .venv/Scripts/python.exe -m pytest backend/tests -q -rs với basetemp ngoài repo và no:cacheprovider: 62 passed, 1 skipped, 1 warning in 32.99s; tích hợp client TypeScript → FastAPI/Git thật đã chạy.
+- Skip duy nhất: backend/tests/test_scan_history.py:176, symlink cần quyền Windows. Warning duy nhất: StarletteDeprecationWarning của HTTPX TestClient adapter; chưa đổi dependency.
+- git diff --check đạt (cảnh báo CRLF/LF không phải lỗi); launch.json có preLaunchTask khớp label trong tasks.json.
+- Không phát hiện test thất bại hoặc lỗi build trong phạm vi chạy lại. Không sửa logic code, không commit/push. UI trong Extension Development Host chưa được kiểm tra trực quan ở lượt này.lệnh

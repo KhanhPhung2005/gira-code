@@ -1,0 +1,11 @@
+{
+  "version": "0.2.0",
+  "configurations": [{
+    "name": "Run GIRA Extension (Sprint 2 Service)",
+    "type": "extensionHost",
+    "request": "launch",
+    "args": ["--extensionDevelopmentPath=${workspaceFolder}/extension"],
+    "outFiles": ["${workspaceFolder}/extension/out/**/*.js"],
+    "preLaunchTask": "GIRA: compile extension"
+  }]
+}

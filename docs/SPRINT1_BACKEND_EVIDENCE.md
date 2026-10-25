@@ -1,4 +1,7 @@
-# Bằng chứng Backend Sprint 1 — 2026-10-23
+# Bằng chứng Sprint 1 — Backend và Extension
+
+Tài liệu tổng hợp bằng chứng backend ngày 2026-10-23 và extension ngày 2026-10-24. Các ghi chú chưa có FE bên dưới phản ánh snapshot backend ngày 2026-10-23; phần extension cập nhật nằm cuối tài liệu. Kết quả backend là bằng chứng lịch sử, không phải lần chạy lại cùng bộ test extension.
+
 
 Trạng thái: implementation/test prototype; review Nhật/Dương/thầy **pending**.
 Không đánh dấu BE-S1-02, 1.10, 1.11, 1.12 hoặc review chung Done.
@@ -126,3 +129,31 @@ và nghiệm thu của Tú/Phụng vẫn pending, chưa đánh dấu Done.
 - Các số 40 passed phía trên là lịch sử trước merge, không phải kết quả hiện tại.
 - Thay đổi JSON chưa phát hành vẫn dùng API v1/draft; FE cần tải lại fixture/schema
   và review trước khi sử dụng. Không khẳng định tương thích với JSON cũ.
+
+## Extension Sprint 1 — tasks 1.17 và 1.18 — 2026-10-24
+
+Implementation date: 2026-10-24.
+
+Source baseline: user-provided GIRA.zip, extracted into the current workspace without Git metadata, virtual environments or temporary test files. The original ZIP is unchanged.
+
+### Implemented
+
+- **1.17:** TypeScript extension in `extension/`, manifest contributing `gira.scan`, strict compiler configuration, dependency lockfile, root VS Code launch/build tasks.
+- **1.18:** `GIRA: Scan` registered on activation; folder selection; local backend-fixture responses; accepted/running/completed progress; clearly labeled stub report; null risk/function values remain unavailable; empty and worker-failure demo scenarios.
+- Duplicate scans are guarded. A failure preserves the previous successful report. The next Scan can run after a failure. Multi-root picker cancellation exits without running a scan.
+
+### Verification
+
+`npm --prefix extension test` compiled successfully and passed **5 tests** on 2026-10-24 using Node.js 22.16.0:
+
+1. Success lifecycle, unknown running progress, fixture parity and unavailable ML/function values.
+2. Empty response, matching zero completed counts and empty report state.
+3. Failed worker lifecycle and rejected result.
+4. HTML escaping for workspace/file/warning text and explicit stub labeling.
+5. Command registration and behavior through a mocked VS Code API: no workspace, success, repeated Scan, failure, recovery, multi-root cancellation and selection.
+
+These checks do not launch a real VS Code Extension Development Host. Manual UI acceptance remains to be performed by following `extension/README.md`. Backend tests were not rerun; backend source was not changed. The backend sections above describe the earlier snapshot before this extension was added.
+
+### Scope and acceptance
+
+This is a local stub demo. It does not call FastAPI, scan Git, calculate risk scores, implement AST/function analysis or persist reports. Task 1.19 Git root detection is outside these changes. Team review and backlog acceptance are still pending; the supplied spreadsheet has not been changed.
