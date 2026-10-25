@@ -1,18 +1,27 @@
 {
   "name": "gira",
   "displayName": "GIRA",
-  "description": "Git-based code risk analysis — Sprint 1 stub prototype",
+  "description": "Git history extraction with local service integration",
   "version": "0.1.0",
   "private": true,
   "publisher": "gira-c1se74",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
   "main": "./out/extension.js",
+  "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": false },
   "contributes": {
-    "commands": [{ "command": "gira.scan", "title": "Scan", "category": "GIRA" }],
+    "commands": [
+      { "command": "gira.scan", "title": "Scan", "category": "GIRA" },
+      { "command": "gira.setSessionToken", "title": "Set Session Token", "category": "GIRA" }
+    ],
     "configuration": {
       "title": "GIRA",
       "properties": {
+        "gira.mode": { "type": "string", "enum": ["service", "stub"], "default": "service", "description": "Service: quét Git thật; stub: demo Sprint 1." },
+        "gira.serviceUrl": { "type": "string", "default": "http://127.0.0.1:8765", "scope": "machine", "description": "Địa chỉ loopback của backend local; không chứa token." },
+        "gira.revision": { "type": "string", "default": "HEAD", "description": "Git revision cần phân tích." },
+        "gira.requestTimeoutMs": { "type": "number", "default": 10000, "minimum": 100, "maximum": 2147483647, "description": "Thời gian chờ mỗi HTTP request (ms)." },
+        "gira.scanTimeoutMs": { "type": "number", "default": 120000, "minimum": 100, "maximum": 2147483647, "description": "Tổng thời gian chờ lượt quét (ms); không hủy worker backend." },
         "gira.stubScenario": {
           "type": "string",
           "enum": ["success", "empty", "failure"],
