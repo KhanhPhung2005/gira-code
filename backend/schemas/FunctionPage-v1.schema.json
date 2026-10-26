@@ -1,0 +1,340 @@
+{
+  "$defs": {
+    "FunctionEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Value"
+        },
+        "unit": {
+          "minLength": 1,
+          "title": "Unit",
+          "type": "string"
+        },
+        "definition_version": {
+          "minLength": 1,
+          "title": "Definition Version",
+          "type": "string"
+        },
+        "source_kind": {
+          "const": "static_analysis",
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "source_revision": {
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "title": "Source Revision",
+          "type": "string"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Window"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "unit",
+        "definition_version",
+        "source_kind",
+        "source_revision"
+      ],
+      "title": "FunctionEvidence",
+      "type": "object"
+    },
+    "FunctionResult": {
+      "additionalProperties": false,
+      "properties": {
+        "file_path": {
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*[\\\\:])(?!.*(?:^|/)\\.\\.(?:/|$)).+",
+          "title": "File Path",
+          "type": "string"
+        },
+        "qualified_name": {
+          "minLength": 1,
+          "title": "Qualified Name",
+          "type": "string"
+        },
+        "definition_index": {
+          "minimum": 1,
+          "title": "Definition Index",
+          "type": "integer"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "raw_complexity": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Complexity"
+        },
+        "priority_percentile": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Priority Percentile"
+        },
+        "eligibility": {
+          "enum": [
+            "eligible",
+            "ineligible"
+          ],
+          "title": "Eligibility",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "function_policy_version": {
+          "minLength": 1,
+          "title": "Function Policy Version",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/FunctionEvidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "file_path",
+        "qualified_name",
+        "definition_index",
+        "start_line",
+        "end_line",
+        "eligibility",
+        "function_policy_version"
+      ],
+      "title": "FunctionResult",
+      "type": "object"
+    },
+    "ReportWarning": {
+      "additionalProperties": false,
+      "description": "Structured warning (doc 05 `Warning`): a stable code, never a free-text-only string.",
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "report",
+            "file",
+            "function"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "title": "Message",
+          "type": "string"
+        },
+        "file_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Path"
+        },
+        "function_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Function Key"
+        },
+        "next_action": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Action"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "scope",
+        "message"
+      ],
+      "title": "ReportWarning",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "scan_id": {
+      "format": "uuid",
+      "title": "Scan Id",
+      "type": "string"
+    },
+    "full_commit_hash": {
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+      "title": "Full Commit Hash",
+      "type": "string"
+    },
+    "function_analysis_status": {
+      "enum": [
+        "not_run",
+        "completed",
+        "partial",
+        "failed"
+      ],
+      "title": "Function Analysis Status",
+      "type": "string"
+    },
+    "attempted_files": {
+      "minimum": 0,
+      "title": "Attempted Files",
+      "type": "integer"
+    },
+    "parsed_files": {
+      "minimum": 0,
+      "title": "Parsed Files",
+      "type": "integer"
+    },
+    "syntax_error_files": {
+      "minimum": 0,
+      "title": "Syntax Error Files",
+      "type": "integer"
+    },
+    "skipped_files": {
+      "minimum": 0,
+      "title": "Skipped Files",
+      "type": "integer"
+    },
+    "total_functions": {
+      "minimum": 0,
+      "title": "Total Functions",
+      "type": "integer"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/FunctionResult"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+    },
+    "warnings": {
+      "items": {
+        "$ref": "#/$defs/ReportWarning"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "scan_id",
+    "full_commit_hash",
+    "function_analysis_status",
+    "attempted_files",
+    "parsed_files",
+    "syntax_error_files",
+    "skipped_files",
+    "total_functions",
+    "items"
+  ],
+  "title": "FunctionPage",
+  "type": "object"
+}

@@ -1,0 +1,23 @@
+{
+  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+  "full_commit_hash": "24d0dac9862718b7024ea27a9b886069c7b00dd8",
+  "function_analysis_status": "failed",
+  "attempted_files": 1,
+  "parsed_files": 0,
+  "syntax_error_files": 1,
+  "skipped_files": 0,
+  "total_functions": 0,
+  "items": [],
+  "next_cursor": null,
+  "warnings": [
+    {
+      "code": "FUNCTION_ANALYSIS_FAILED",
+      "severity": "error",
+      "scope": "file",
+      "message": "All attempted Python files failed to parse.",
+      "file_path": "broken.py",
+      "function_key": null,
+      "next_action": null
+    }
+  ]
+}

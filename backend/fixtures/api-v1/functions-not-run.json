@@ -1,0 +1,13 @@
+{
+  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+  "full_commit_hash": "24d0dac9862718b7024ea27a9b886069c7b00dd8",
+  "function_analysis_status": "not_run",
+  "attempted_files": 0,
+  "parsed_files": 0,
+  "syntax_error_files": 0,
+  "skipped_files": 0,
+  "total_functions": 0,
+  "items": [],
+  "next_cursor": null,
+  "warnings": []
+}

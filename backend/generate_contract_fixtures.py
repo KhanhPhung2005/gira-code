@@ -33,14 +33,90 @@ for name, code, message in [
     ("error-result", "RESULT_NOT_READY", "The scan has no completed result.")]:
     save(name, dict(error=dict(code=code, message=message, request_id="79fe197c-9955-4429-a706-b81330d29a07", retryable=False, details={})))
 save("design-only-functions", dict(design_only=True, implemented=False, file="sample.py", functions=[dict(name="example", start_line=1, end_line=2, risk_score=None)], policy_status="pending"))
+save("functions-not-run", dict(
+    scan_id=SID,
+    full_commit_hash=SHA,
+    function_analysis_status="not_run",
+    attempted_files=0,
+    parsed_files=0,
+    syntax_error_files=0,
+    skipped_files=0,
+    total_functions=0,
+    items=[],
+    next_cursor=None,
+    warnings=[],
+))
+
+save("functions-empty", dict(
+    scan_id=SID,
+    full_commit_hash=SHA,
+    function_analysis_status="completed",
+    attempted_files=1,
+    parsed_files=1,
+    syntax_error_files=0,
+    skipped_files=0,
+    total_functions=0,
+    items=[],
+    next_cursor=None,
+    warnings=[],
+))
+
+
+save("functions-partial", dict(
+    scan_id=SID,
+    full_commit_hash=SHA,
+    function_analysis_status="partial",
+    attempted_files=2,
+    parsed_files=1,
+    syntax_error_files=1,
+    skipped_files=0,
+    total_functions=0,
+    items=[],
+    next_cursor=None,
+    warnings=[dict(
+        code="FUNCTION_PARSE_ERROR",
+        severity="warning",
+        scope="file",
+        message="One Python file could not be parsed.",
+        file_path="broken.py",
+        function_key=None,
+        next_action=None,
+    )],
+))
+
+save("functions-failed", dict(
+    scan_id=SID,
+    full_commit_hash=SHA,
+    function_analysis_status="failed",
+    attempted_files=1,
+    parsed_files=0,
+    syntax_error_files=1,
+    skipped_files=0,
+    total_functions=0,
+    items=[],
+    next_cursor=None,
+    warnings=[dict(
+        code="FUNCTION_ANALYSIS_FAILED",
+        severity="error",
+        scope="file",
+        message="All attempted Python files failed to parse.",
+        file_path="broken.py",
+        function_key=None,
+        next_action=None,
+    )],
+))
 
 
 # Run as: python -m backend.generate_contract_fixtures (requires Pydantic).
-from backend.api_contracts import (FileFeatures, ScanRequest, ScanAccepted, ScanReused,
+from backend.api_contracts import (FileFeatures,FunctionEvidence,
+    FunctionResult,
+    FunctionPage, ScanRequest, ScanAccepted, ScanReused,
                                    ScanStatus, ScanResult, ApiErrorResponse, Health)
 schema_root = Path(__file__).parent / "schemas"
 schema_root.mkdir(exist_ok=True)
-for model in (FileFeatures, ScanRequest, ScanAccepted, ScanReused, ScanStatus, ScanResult, ApiErrorResponse, Health):
+for model in (FileFeatures,  FunctionEvidence,
+    FunctionResult,
+    FunctionPage,ScanRequest, ScanAccepted, ScanReused, ScanStatus, ScanResult, ApiErrorResponse, Health):
     name = "file-git-v1-draft" if model is FileFeatures else model.__name__ + "-v1"
     (schema_root / (name + ".schema.json")).write_text(
         json.dumps(model.model_json_schema(), indent=2) + "\n", encoding="utf-8")

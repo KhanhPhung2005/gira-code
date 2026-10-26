@@ -1,0 +1,23 @@
+{
+  "scan_id": "d3a29b0f-2ea6-4c38-a497-30c87e441e64",
+  "full_commit_hash": "24d0dac9862718b7024ea27a9b886069c7b00dd8",
+  "function_analysis_status": "partial",
+  "attempted_files": 2,
+  "parsed_files": 1,
+  "syntax_error_files": 1,
+  "skipped_files": 0,
+  "total_functions": 0,
+  "items": [],
+  "next_cursor": null,
+  "warnings": [
+    {
+      "code": "FUNCTION_PARSE_ERROR",
+      "severity": "warning",
+      "scope": "file",
+      "message": "One Python file could not be parsed.",
+      "file_path": "broken.py",
+      "function_key": null,
+      "next_action": null
+    }
+  ]
+}
