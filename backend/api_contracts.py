@@ -9,6 +9,8 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    StrictFloat,
+    StrictStr,
     StringConstraints,
     model_validator,
 )
@@ -124,6 +126,89 @@ class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+EvidenceValue = StrictBool | StrictInt | StrictFloat | StrictStr
+
+
+class FunctionEvidence(ContractModel):
+    name: str = Field(min_length=1)
+    value: EvidenceValue
+    unit: str = Field(min_length=1)
+    definition_version: str = Field(min_length=1)
+    source_kind: Literal["static_analysis"]
+    source_revision: GitOid
+    window: str | None = None
+
+
+class FunctionResult(ContractModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        regex_engine="python-re",
+    )
+
+    file_path: str = Field(
+        min_length=1,
+        pattern=r"^(?!/)(?!.*[\\:])(?!.*(?:^|/)\.\.(?:/|$)).+",
+    )
+    qualified_name: str = Field(min_length=1)
+    definition_index: StrictInt = Field(ge=1)
+    start_line: StrictInt = Field(ge=1)
+    end_line: StrictInt = Field(ge=1)
+    raw_complexity: StrictInt | None = Field(default=None, ge=1)
+    priority_percentile: float | None = Field(default=None, ge=0, le=1)
+    eligibility: Literal["eligible", "ineligible"]
+    reason: str | None = None
+    function_policy_version: str = Field(min_length=1)
+    evidence: list[FunctionEvidence] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_function(self):
+        if self.end_line < self.start_line:
+            raise ValueError("end_line must be greater than or equal to start_line")
+        if self.eligibility == "eligible" and self.raw_complexity is None:
+            raise ValueError("eligible functions require raw_complexity")
+        if self.eligibility == "ineligible":
+            if not self.reason:
+                raise ValueError("ineligible functions require a reason")
+            if self.priority_percentile is not None:
+                raise ValueError("ineligible functions cannot have a priority percentile")
+        for fact in self.evidence:
+            if fact.name == "raw_complexity" and fact.value != self.raw_complexity:
+                raise ValueError("raw_complexity evidence must match raw_complexity")
+        return self
+
+
+class FunctionPage(ContractModel):
+    scan_id: UUID
+    full_commit_hash: GitOid
+    function_analysis_status: Literal["not_run", "completed", "partial", "failed"]
+
+    attempted_files: StrictInt = Field(ge=0)
+    parsed_files: StrictInt = Field(ge=0)
+    syntax_error_files: StrictInt = Field(ge=0)
+    skipped_files: StrictInt = Field(ge=0)
+    total_functions: StrictInt = Field(ge=0)
+
+    items: list[FunctionResult]
+    next_cursor: str | None = None
+    warnings: list[ReportWarning] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_page(self):
+        if self.parsed_files > self.attempted_files:
+            raise ValueError("parsed_files cannot exceed attempted_files")
+        if self.syntax_error_files > self.attempted_files:
+            raise ValueError("syntax_error_files cannot exceed attempted_files")
+
+        for function in self.items:
+            for fact in function.evidence:
+                if fact.source_revision != self.full_commit_hash:
+                    raise ValueError(
+                        "evidence source_revision must match full_commit_hash"
+                    )
+        return self
+
+    
 class FileFeatures(ContractModel):
     model_config = ConfigDict(extra="forbid", strict=True, regex_engine="python-re")
     path: str = Field(min_length=1, pattern=r"^(?!/)(?!.*[\\:])(?!.*(?:^|/)\.\.(?:/|$)).+")
@@ -157,3 +242,4 @@ class Health(ContractModel):
     status: Literal["ready"]
     api_version: Literal["v1"]
     engine_mode: Literal["git-metrics-prototype"]
+

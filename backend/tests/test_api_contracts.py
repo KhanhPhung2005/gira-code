@@ -1,4 +1,5 @@
 from uuid import UUID
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -11,6 +12,9 @@ from backend.api_contracts import (
     ScanReused,
     ScanRequest,
     ScanStatus,
+    FunctionEvidence,
+    FunctionResult,
+    FunctionPage,
 )
 
 
@@ -142,6 +146,7 @@ def test_scan_reused_rejects_false_reused():
             full_commit_hash="24d0dac9862718b7024ea27a9b886069c7b00dd8",
             result_url="/api/v1/scans/example/result",
         )
+
 
 def test_scan_status_running():
     scan_id = UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64")
@@ -300,3 +305,145 @@ def test_api_error_allows_null_request_id_and_non_string_details():
     payload = body.model_dump(mode="json")
     assert payload["request_id"] is None
     assert payload["details"]["limit"] == 200
+
+
+FUNCTION_SHA = "24d0dac9862718b7024ea27a9b886069c7b00dd8"
+
+
+def valid_function_data(**changes):
+    data = {
+        "file_path": "src/math.py",
+        "qualified_name": "add",
+        "definition_index": 1,
+        "start_line": 1,
+        "end_line": 2,
+        "raw_complexity": 1,
+        "priority_percentile": 0.5,
+        "eligibility": "eligible",
+        "function_policy_version": "fpc-v1",
+        "evidence": [],
+    }
+    data.update(changes)
+    return data
+
+
+def test_function_result_accepts_valid_function():
+    function = FunctionResult(**valid_function_data())
+
+    assert function.file_path == "src/math.py"
+    assert function.definition_index == 1
+    assert function.priority_percentile == 0.5
+
+
+@pytest.mark.parametrize("changes", [
+    {"definition_index": 0},
+    {"start_line": 0},
+    {"start_line": 3, "end_line": 2},
+    {"raw_complexity": 0},
+    {"priority_percentile": 1.1},
+    {"file_path": "../outside.py"},
+])
+def test_function_result_rejects_invalid_values(changes):
+    with pytest.raises(ValidationError):
+        FunctionResult(**valid_function_data(**changes))
+
+
+def test_function_result_rejects_mismatched_complexity_evidence():
+    evidence = FunctionEvidence(
+        name="raw_complexity",
+        value=2,
+        unit="complexity_points",
+        definition_version="function-complexity-v1",
+        source_kind="static_analysis",
+        source_revision=FUNCTION_SHA,
+        window=None,
+    )
+
+    with pytest.raises(ValidationError):
+        FunctionResult(**valid_function_data(evidence=[evidence]))
+
+
+def test_function_page_accepts_completed_empty_analysis():
+    page = FunctionPage(
+        scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+        full_commit_hash=FUNCTION_SHA,
+        function_analysis_status="completed",
+        attempted_files=1,
+        parsed_files=1,
+        syntax_error_files=0,
+        skipped_files=0,
+        total_functions=0,
+        items=[],
+    )
+
+    assert page.items == []
+    assert page.next_cursor is None
+
+
+def test_function_page_accepts_not_run():
+    page = FunctionPage(
+        scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+        full_commit_hash=FUNCTION_SHA,
+        function_analysis_status="not_run",
+        attempted_files=0,
+        parsed_files=0,
+        syntax_error_files=0,
+        skipped_files=0,
+        total_functions=0,
+        items=[],
+    )
+
+    assert page.function_analysis_status == "not_run"
+
+
+def test_function_page_rejects_evidence_from_another_commit():
+    evidence = FunctionEvidence(
+        name="raw_complexity",
+        value=1,
+        unit="complexity_points",
+        definition_version="function-complexity-v1",
+        source_kind="static_analysis",
+        source_revision="a" * 40,
+        window=None,
+    )
+    function = FunctionResult(**valid_function_data(evidence=[evidence]))
+
+    with pytest.raises(ValidationError):
+        FunctionPage(
+            scan_id=UUID("d3a29b0f-2ea6-4c38-a497-30c87e441e64"),
+            full_commit_hash=FUNCTION_SHA,
+            function_analysis_status="completed",
+            attempted_files=1,
+            parsed_files=1,
+            syntax_error_files=0,
+            skipped_files=0,
+            total_functions=1,
+            items=[function],
+        )
+
+FUNCTION_FIXTURE_DIR = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "api-v1"
+)
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "expected_status", "attempted", "parsed", "syntax_errors"),
+    [
+        ("not-run", "not_run", 0, 0, 0),
+        ("empty", "completed", 1, 1, 0),
+        ("partial", "partial", 2, 1, 1),
+        ("failed", "failed", 1, 0, 1),
+    ],
+)
+def test_function_page_fixtures_match_contract(
+    fixture_name, expected_status, attempted, parsed, syntax_errors
+):
+    fixture_path = FUNCTION_FIXTURE_DIR / f"functions-{fixture_name}.json"
+    page = FunctionPage.model_validate_json(fixture_path.read_text(encoding="utf-8"))
+
+    assert page.function_analysis_status == expected_status
+    assert page.attempted_files == attempted
+    assert page.parsed_files == parsed
+    assert page.syntax_error_files == syntax_errors
+    assert page.total_functions == 0
+    assert page.items == []

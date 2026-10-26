@@ -1,0 +1,172 @@
+{
+  "$defs": {
+    "FunctionEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Value"
+        },
+        "unit": {
+          "minLength": 1,
+          "title": "Unit",
+          "type": "string"
+        },
+        "definition_version": {
+          "minLength": 1,
+          "title": "Definition Version",
+          "type": "string"
+        },
+        "source_kind": {
+          "const": "static_analysis",
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "source_revision": {
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "title": "Source Revision",
+          "type": "string"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Window"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "unit",
+        "definition_version",
+        "source_kind",
+        "source_revision"
+      ],
+      "title": "FunctionEvidence",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "file_path": {
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*[\\\\:])(?!.*(?:^|/)\\.\\.(?:/|$)).+",
+      "title": "File Path",
+      "type": "string"
+    },
+    "qualified_name": {
+      "minLength": 1,
+      "title": "Qualified Name",
+      "type": "string"
+    },
+    "definition_index": {
+      "minimum": 1,
+      "title": "Definition Index",
+      "type": "integer"
+    },
+    "start_line": {
+      "minimum": 1,
+      "title": "Start Line",
+      "type": "integer"
+    },
+    "end_line": {
+      "minimum": 1,
+      "title": "End Line",
+      "type": "integer"
+    },
+    "raw_complexity": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Raw Complexity"
+    },
+    "priority_percentile": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Priority Percentile"
+    },
+    "eligibility": {
+      "enum": [
+        "eligible",
+        "ineligible"
+      ],
+      "title": "Eligibility",
+      "type": "string"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason"
+    },
+    "function_policy_version": {
+      "minLength": 1,
+      "title": "Function Policy Version",
+      "type": "string"
+    },
+    "evidence": {
+      "items": {
+        "$ref": "#/$defs/FunctionEvidence"
+      },
+      "title": "Evidence",
+      "type": "array"
+    }
+  },
+  "required": [
+    "file_path",
+    "qualified_name",
+    "definition_index",
+    "start_line",
+    "end_line",
+    "eligibility",
+    "function_policy_version"
+  ],
+  "title": "FunctionResult",
+  "type": "object"
+}
