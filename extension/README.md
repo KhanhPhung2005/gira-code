@@ -1,6 +1,12 @@
 # GIRA extension — Sprint 2 (2.20 và 2.21)
 
-Extension gọi dịch vụ FastAPI local để lấy Git metrics thực. Backend vẫn chịu trách nhiệm trích xuất; chưa có ML/risk score hoặc phân tích cấp hàm. Sprint 1 demo còn dùng được khi đặt `gira.mode` thành `stub`.
+## Backend Sprint 2 hoàn chỉnh — 29/10/2026
+
+Extension mặc định `gira.apiVersion = v2`. Chạy `python -m backend.sprint2_api --repository <git-root>` sau khi đặt `GIRA_SESSION_TOKEN`. Báo cáo có file features, missing flags và hàm Python/complexity thật; API v2 lưu SQLite. Chưa có điểm ML.
+
+Xem [hướng dẫn đầy đủ tiếng Việt](../docs/SPRINT2_NHAT_GUIDE_VI.md) để cài đặt, demo, nghiệm thu và đưa vào develop.
+
+Các mục bên dưới mô tả prototype cũ: khi chạy `backend.api`, đặt `gira.apiVersion = v1`. Sprint 1 demo vẫn dùng được với `gira.mode = stub`.
 
 ## Chạy backend
 

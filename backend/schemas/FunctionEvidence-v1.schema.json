@@ -1,0 +1,69 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "title": "Value"
+    },
+    "unit": {
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+    },
+    "definition_version": {
+      "minLength": 1,
+      "title": "Definition Version",
+      "type": "string"
+    },
+    "source_kind": {
+      "const": "static_analysis",
+      "title": "Source Kind",
+      "type": "string"
+    },
+    "source_revision": {
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+      "title": "Source Revision",
+      "type": "string"
+    },
+    "window": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Window"
+    }
+  },
+  "required": [
+    "name",
+    "value",
+    "unit",
+    "definition_version",
+    "source_kind",
+    "source_revision"
+  ],
+  "title": "FunctionEvidence",
+  "type": "object"
+}

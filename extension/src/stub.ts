@@ -3,18 +3,26 @@ import { join } from 'node:path';
 
 export type Scenario = 'success' | 'empty' | 'failure';
 export interface ScanResult {
+  feature_schema_version?: string;
+  configuration?: { lookback_days: number; history_policy: string; function_policy: string };
   scan_id: string;
   revision: string;
   full_commit_hash: string;
   files: Array<{
     path: string;
-    added_lines: number;
-    deleted_lines: number;
-    churn: number;
-    touching_commits: number;
-    contributor_count: number;
+    added_lines: number | null;
+    deleted_lines: number | null;
+    churn: number | null;
+    touching_commits: number | null;
+    contributor_count: number | null;
+    loc?: number | null;
+    relative_churn?: number | null;
+    change_frequency?: number | null;
+    file_age_days?: number | null;
+    recency_days?: number | null;
+    missing_flags?: Record<string, string>;
     risk_score: number | null;
-    functions: unknown[] | null;
+    functions: Array<{ qualified_name: string; start_line: number; end_line: number; raw_complexity: number | null }> | null;
   }>;
   warnings: Array<{ message: string }>;
 }

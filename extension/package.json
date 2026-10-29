@@ -17,6 +17,7 @@
     "configuration": {
       "title": "GIRA",
       "properties": {
+        "gira.apiVersion": { "type": "string", "enum": ["v2", "v1"], "default": "v2", "description": "v2: Sprint 2 features, functions và SQLite. v1: prototype cũ." },
         "gira.mode": { "type": "string", "enum": ["service", "stub"], "default": "service", "description": "Service: quét Git thật; stub: demo Sprint 1." },
         "gira.serviceUrl": { "type": "string", "default": "http://127.0.0.1:8765", "scope": "machine", "description": "Địa chỉ loopback của backend local; không chứa token." },
         "gira.revision": { "type": "string", "default": "HEAD", "description": "Git revision cần phân tích." },
