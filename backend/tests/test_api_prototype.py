@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend.api import create_app
-from backend.api_contracts import ScanRequest, ScanAccepted, ScanReused, ScanStatus, ScanResult, ApiErrorResponse, Health, FileFeatures
+from backend.api_contracts import ScanRequest, ScanAccepted, ScanReused, ScanStatus, ScanResult, ApiErrorResponse, Health, FileFeatures, FunctionPage
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "api-v1"
 def fixture(name):
@@ -26,7 +26,7 @@ def test_shared_fixtures():
         if name.startswith("design-only"):
             assert fixture(name)["implemented"] is False
             continue
-        model = (ScanRequest if name == "request" else ScanAccepted if name == "accepted" else ScanReused if name == "reused" else
+        model = (FunctionPage if name.startswith("functions-") else ScanRequest if name == "request" else ScanAccepted if name == "accepted" else ScanReused if name == "reused" else
                  ScanStatus if name.startswith("status-") else ApiErrorResponse if name.startswith("error-") else Health if name == "health" else ScanResult)
         model.model_validate_json(path.read_text(encoding="utf-8"))
 

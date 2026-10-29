@@ -7,10 +7,12 @@ function escape(value: string): string {
 }
 
 export function renderReport(result: ScanResult, workspaceName: string, stub = true, stale?: string): string {
+  const sprint2 = result.feature_schema_version === 'file-python-s2-v1';
+  const metric = (value: number | null | undefined) => value == null ? 'Không đủ dữ liệu' : Number.isInteger(value) ? String(value) : value.toFixed(4);
   const title = stub ? 'GIRA — Kết quả quét giả lập' : 'GIRA — Kết quả trích xuất Git';
   const rows = result.files.map(file => `<tr><td>${escape(file.path)}</td>
-    <td>${file.added_lines}</td><td>${file.deleted_lines}</td><td>${file.churn}</td>
-    <td>${file.touching_commits}</td><td>${file.contributor_count}</td>
+    <td>${metric(file.added_lines)}</td><td>${metric(file.deleted_lines)}</td><td>${metric(file.churn)}</td>
+    <td>${metric(file.touching_commits)}</td><td>${metric(file.contributor_count)}</td>
     <td>${file.risk_score === null ? 'Chưa có' : file.risk_score}</td></tr>`).join('');
   return `<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -23,12 +25,16 @@ export function renderReport(result: ScanResult, workspaceName: string, stub = t
     <h1>${title}</h1>
     ${stale ? `<p class="notice">${escape(stale)}</p>` : ''}
     <p class="notice">${stub ? 'DEMO / STUB — Dữ liệu mẫu Sprint 1, không phải kết quả phân tích workspace.' : 'Dữ liệu Git thực tại commit đã chọn; không bao gồm thay đổi chưa commit.'}
-    Chưa có điểm rủi ro ML hoặc phân tích cấp hàm.</p>
+    ${sprint2 ? 'Có phân tích tĩnh hàm Python. Complexity là chỉ số cấu trúc, không phải xác suất có lỗi. Chưa có điểm rủi ro ML.' : 'Chưa có điểm rủi ro ML hoặc phân tích cấp hàm.'}</p>
     <p>Workspace đã chọn: <strong>${escape(workspaceName)}</strong></p>
     <p>Revision${stub ? ' mẫu' : ''}: ${escape(result.revision)} · Commit${stub ? ' mẫu' : ''}: <code>${escape(result.full_commit_hash)}</code></p>
     <p>Scan ID: <code>${escape(result.scan_id)}</code></p>
     <p>Số file: ${result.files.length}</p>
+    ${sprint2 && result.configuration ? `<p>Cửa sổ lịch sử: ${result.configuration.lookback_days} ngày. Policy: ${escape(result.configuration.history_policy)} / ${escape(result.configuration.function_policy)}</p>` : ''}
     ${result.files.length ? `<div class="table"><table><thead><tr><th>File</th><th>Thêm</th><th>Xóa</th><th>Churn</th><th>Commit</th><th>Contributor</th><th>Risk score</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p>Không có file Python trong kết quả.</p>'}
+    ${sprint2 ? `<h2>Đặc trưng tại snapshot</h2><div class="table"><table><thead><tr><th>File</th><th>LOC</th><th>Relative churn</th><th>Commit/ngày</th><th>Tuổi file (ngày)</th><th>Recency (ngày)</th></tr></thead><tbody>${result.files.map(f => `<tr><td>${escape(f.path)}</td><td>${metric(f.loc)}</td><td>${metric(f.relative_churn)}</td><td>${metric(f.change_frequency)}</td><td>${metric(f.file_age_days)}</td><td>${metric(f.recency_days)}</td></tr>`).join('')}</tbody></table></div>
+      <h2>Hàm Python</h2><div class="table"><table><thead><tr><th>File</th><th>Hàm</th><th>Dòng</th><th>Complexity</th></tr></thead><tbody>${result.files.flatMap(f => (f.functions ?? []).map(fn => `<tr><td>${escape(f.path)}</td><td>${escape(fn.qualified_name)}</td><td>${fn.start_line}–${fn.end_line}</td><td>${metric(fn.raw_complexity)}</td></tr>`)).join('')}</tbody></table></div>
+      ${result.files.filter(f => Object.keys(f.missing_flags ?? {}).length).map(f => `<p>${escape(f.path)}: ${escape(Object.entries(f.missing_flags ?? {}).map(([key, reason]) => `${key}: ${reason}`).join('; '))}</p>`).join('')}` : ''}
     ${result.warnings.length ? `<h2>Cảnh báo</h2><ul>${result.warnings.map(warning => `<li>${escape(warning.message)}</li>`).join('')}</ul>` : ''}
     </body></html>`;
 }

@@ -1,0 +1,764 @@
+{
+  "$defs": {
+    "ChangeEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "title": "Commit",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "previous_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Path"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "added_lines": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Added Lines"
+        },
+        "deleted_lines": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Deleted Lines"
+        },
+        "in_window": {
+          "title": "In Window",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "commit",
+        "path",
+        "status",
+        "added_lines",
+        "deleted_lines",
+        "in_window"
+      ],
+      "title": "ChangeEvidence",
+      "type": "object"
+    },
+    "CommitMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "title": "Commit",
+          "type": "string"
+        },
+        "parents": {
+          "items": {
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+            "type": "string"
+          },
+          "title": "Parents",
+          "type": "array"
+        },
+        "committed_at": {
+          "title": "Committed At",
+          "type": "integer"
+        },
+        "authored_at": {
+          "title": "Authored At",
+          "type": "integer"
+        },
+        "author_email": {
+          "title": "Author Email",
+          "type": "string"
+        },
+        "on_first_parent": {
+          "title": "On First Parent",
+          "type": "boolean"
+        },
+        "in_window": {
+          "title": "In Window",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "commit",
+        "parents",
+        "committed_at",
+        "authored_at",
+        "author_email",
+        "on_first_parent",
+        "in_window"
+      ],
+      "title": "CommitMetadata",
+      "type": "object"
+    },
+    "ExtractionConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "lookback_days": {
+          "default": 90,
+          "maximum": 36500,
+          "minimum": 1,
+          "title": "Lookback Days",
+          "type": "integer"
+        },
+        "history_policy": {
+          "const": "first-parent-rename50-v1",
+          "default": "first-parent-rename50-v1",
+          "title": "History Policy",
+          "type": "string"
+        },
+        "function_policy": {
+          "const": "python-ast-decisions-v1",
+          "default": "python-ast-decisions-v1",
+          "title": "Function Policy",
+          "type": "string"
+        },
+        "exclusions": {
+          "default": [
+            ".git",
+            ".venv",
+            "venv",
+            "node_modules",
+            "__pycache__",
+            "vendor",
+            "dist",
+            "build"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclusions",
+          "type": "array"
+        },
+        "max_commits": {
+          "default": 10000,
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Max Commits",
+          "type": "integer"
+        },
+        "max_files": {
+          "default": 2000,
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Max Files",
+          "type": "integer"
+        },
+        "max_blob_bytes": {
+          "default": 2097152,
+          "maximum": 20971520,
+          "minimum": 1,
+          "title": "Max Blob Bytes",
+          "type": "integer"
+        },
+        "max_total_blob_bytes": {
+          "default": 209715200,
+          "maximum": 1073741824,
+          "minimum": 1,
+          "title": "Max Total Blob Bytes",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "default": 120,
+          "maximum": 3600,
+          "minimum": 1,
+          "title": "Timeout Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "ExtractionConfig",
+      "type": "object"
+    },
+    "FunctionEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Value"
+        },
+        "unit": {
+          "minLength": 1,
+          "title": "Unit",
+          "type": "string"
+        },
+        "definition_version": {
+          "minLength": 1,
+          "title": "Definition Version",
+          "type": "string"
+        },
+        "source_kind": {
+          "const": "static_analysis",
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "source_revision": {
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "title": "Source Revision",
+          "type": "string"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Window"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "unit",
+        "definition_version",
+        "source_kind",
+        "source_revision"
+      ],
+      "title": "FunctionEvidence",
+      "type": "object"
+    },
+    "FunctionResult": {
+      "additionalProperties": false,
+      "properties": {
+        "file_path": {
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*[\\\\:])(?!.*(?:^|/)\\.\\.(?:/|$)).+",
+          "title": "File Path",
+          "type": "string"
+        },
+        "qualified_name": {
+          "minLength": 1,
+          "title": "Qualified Name",
+          "type": "string"
+        },
+        "definition_index": {
+          "minimum": 1,
+          "title": "Definition Index",
+          "type": "integer"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "raw_complexity": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Complexity"
+        },
+        "priority_percentile": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Priority Percentile"
+        },
+        "eligibility": {
+          "enum": [
+            "eligible",
+            "ineligible"
+          ],
+          "title": "Eligibility",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "function_policy_version": {
+          "minLength": 1,
+          "title": "Function Policy Version",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/FunctionEvidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "file_path",
+        "qualified_name",
+        "definition_index",
+        "start_line",
+        "end_line",
+        "eligibility",
+        "function_policy_version"
+      ],
+      "title": "FunctionResult",
+      "type": "object"
+    },
+    "ReportWarning": {
+      "additionalProperties": false,
+      "description": "Structured warning (doc 05 `Warning`): a stable code, never a free-text-only string.",
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "report",
+            "file",
+            "function"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "title": "Message",
+          "type": "string"
+        },
+        "file_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Path"
+        },
+        "function_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Function Key"
+        },
+        "next_action": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Action"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "scope",
+        "message"
+      ],
+      "title": "ReportWarning",
+      "type": "object"
+    },
+    "Sprint2File": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "blob_id": {
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "title": "Blob Id",
+          "type": "string"
+        },
+        "added_lines": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Added Lines"
+        },
+        "deleted_lines": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deleted Lines"
+        },
+        "churn": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Churn"
+        },
+        "relative_churn": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relative Churn"
+        },
+        "touching_commits": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Touching Commits"
+        },
+        "change_frequency": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Change Frequency"
+        },
+        "contributor_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contributor Count"
+        },
+        "file_age_days": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Age Days"
+        },
+        "recency_days": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recency Days"
+        },
+        "loc": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loc"
+        },
+        "function_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Function Count"
+        },
+        "max_complexity": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Complexity"
+        },
+        "missing_flags": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Missing Flags",
+          "type": "object"
+        },
+        "function_analysis_status": {
+          "enum": [
+            "completed",
+            "failed",
+            "skipped"
+          ],
+          "title": "Function Analysis Status",
+          "type": "string"
+        },
+        "functions": {
+          "items": {
+            "$ref": "#/$defs/FunctionResult"
+          },
+          "title": "Functions",
+          "type": "array"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ChangeEvidence"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "risk_score": {
+          "default": null,
+          "title": "Risk Score",
+          "type": "null"
+        }
+      },
+      "required": [
+        "path",
+        "blob_id",
+        "function_analysis_status"
+      ],
+      "title": "Sprint2File",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "result_schema_version": {
+      "const": "git-report-s2-v1",
+      "default": "git-report-s2-v1",
+      "title": "Result Schema Version",
+      "type": "string"
+    },
+    "feature_schema_version": {
+      "const": "file-python-s2-v1",
+      "default": "file-python-s2-v1",
+      "title": "Feature Schema Version",
+      "type": "string"
+    },
+    "extractor_version": {
+      "const": "git-python-s2-1",
+      "default": "git-python-s2-1",
+      "title": "Extractor Version",
+      "type": "string"
+    },
+    "full_commit_hash": {
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+      "title": "Full Commit Hash",
+      "type": "string"
+    },
+    "snapshot_timestamp": {
+      "title": "Snapshot Timestamp",
+      "type": "integer"
+    },
+    "window_start_timestamp": {
+      "title": "Window Start Timestamp",
+      "type": "integer"
+    },
+    "configuration": {
+      "$ref": "#/$defs/ExtractionConfig"
+    },
+    "configuration_hash": {
+      "title": "Configuration Hash",
+      "type": "string"
+    },
+    "runtime": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Runtime",
+      "type": "object"
+    },
+    "history_complete": {
+      "title": "History Complete",
+      "type": "boolean"
+    },
+    "commits": {
+      "items": {
+        "$ref": "#/$defs/CommitMetadata"
+      },
+      "title": "Commits",
+      "type": "array"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/Sprint2File"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "warnings": {
+      "items": {
+        "$ref": "#/$defs/ReportWarning"
+      },
+      "title": "Warnings",
+      "type": "array"
+    },
+    "scan_id": {
+      "format": "uuid",
+      "title": "Scan Id",
+      "type": "string"
+    },
+    "repository_id": {
+      "format": "uuid",
+      "title": "Repository Id",
+      "type": "string"
+    },
+    "revision": {
+      "title": "Revision",
+      "type": "string"
+    }
+  },
+  "required": [
+    "full_commit_hash",
+    "snapshot_timestamp",
+    "window_start_timestamp",
+    "configuration",
+    "configuration_hash",
+    "runtime",
+    "history_complete",
+    "commits",
+    "files",
+    "warnings",
+    "scan_id",
+    "repository_id",
+    "revision"
+  ],
+  "title": "Sprint2Report",
+  "type": "object"
+}

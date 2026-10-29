@@ -2,6 +2,18 @@
 
 Git-based code risk analysis for Python repositories.
 
+## Sprint 2 — phần Backend/Git của Nhật
+
+Đã có extractor Git/Python, schema dùng chung, API v2 và SQLite. Hướng dẫn đầy đủ:
+[chạy, demo, nghiệm thu và đưa vào develop](docs/SPRINT2_NHAT_GUIDE_VI.md).
+Xem [policy/định nghĩa metrics](docs/SPRINT2_POLICIES.md) và
+[bằng chứng kiểm thử](docs/SPRINT2_EVIDENCE.md).
+
+Chạy service mới bằng `python -m backend.sprint2_api --repository <git-root>`
+sau khi đặt `GIRA_SESSION_TOKEN`. Extension mặc định `gira.apiVersion = v2`.
+`backend.api` và hướng dẫn prototype bên dưới vẫn dành cho v1; chọn `gira.apiVersion = v1`
+nếu muốn dùng prototype cũ. Sprint 2 chưa huấn luyện model hoặc tạo điểm ML.
+
 MVP: Git history -> metrics -> model -> VS Code extension -> report/CSV.
 
 ## Chạy thử

@@ -1,0 +1,37 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "repository_id": {
+      "format": "uuid",
+      "title": "Repository Id",
+      "type": "string"
+    },
+    "revision": {
+      "title": "Revision",
+      "type": "string"
+    },
+    "model_id": {
+      "const": "git-metrics-only",
+      "default": "git-metrics-only",
+      "title": "Model Id",
+      "type": "string"
+    },
+    "configuration_id": {
+      "const": "python-sprint2-v1",
+      "default": "python-sprint2-v1",
+      "title": "Configuration Id",
+      "type": "string"
+    },
+    "reuse_completed": {
+      "default": true,
+      "title": "Reuse Completed",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "repository_id",
+    "revision"
+  ],
+  "title": "Sprint2Request",
+  "type": "object"
+}
