@@ -672,8 +672,8 @@
       "type": "string"
     },
     "extractor_version": {
-      "const": "git-python-s2-1",
-      "default": "git-python-s2-1",
+      "const": "git-python-s2-2",
+      "default": "git-python-s2-2",
       "title": "Extractor Version",
       "type": "string"
     },

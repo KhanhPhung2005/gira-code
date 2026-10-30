@@ -36,7 +36,8 @@ def test_schema_snapshots_and_demo(tmp_path):
     assert json.loads(rows.read_text(encoding='utf-8'))[0]['features']['churn'] == 7
 
 
-def test_v2_typescript_against_real_persistent_service(tmp_path):
+@pytest.mark.parametrize('api_version', ['v1', 'v2'])
+def test_typescript_against_real_persistent_service(tmp_path, api_version):
     node = shutil.which('node')
     if not node or not (ROOT / 'extension/out/client.js').is_file():
         pytest.skip('Compile extension before running the live integration check')
@@ -46,7 +47,7 @@ def test_v2_typescript_against_real_persistent_service(tmp_path):
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     endpoint = f'http://127.0.0.1:{port}'
-    env = {**os.environ, 'GIRA_SESSION_TOKEN': 'integration-token', 'GIRA_TEST_ENDPOINT': endpoint, 'GIRA_TEST_API_VERSION': 'v2'}
+    env = {**os.environ, 'GIRA_SESSION_TOKEN': 'integration-token', 'GIRA_TEST_ENDPOINT': endpoint, 'GIRA_TEST_API_VERSION': api_version}
     database = tmp_path / 'data' / 'test.sqlite3'
 
     def start():
@@ -85,7 +86,11 @@ def test_v2_typescript_against_real_persistent_service(tmp_path):
         first = scan()['result']
         assert first['full_commit_hash'] == sha
         assert first['files'][0]['relative_churn'] == 1.4
-        assert first['files'][0]['functions'][0]['raw_complexity'] == 2
+        functions = first['functions'] if api_version == 'v1' else first['files'][0]['functions']
+        assert functions[0]['raw_complexity'] == 2
+        if api_version == 'v1':
+            assert 'functions' not in first['files'][0]
+            assert first['function_analysis']['function_analysis_status'] == 'completed'
     finally:
         stop(process)
     process = start()
