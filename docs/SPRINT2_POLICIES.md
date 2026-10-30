@@ -1,0 +1,70 @@
+# Sprint 2 extraction policies
+
+Implementation baseline: 2026-10-29; all-history feature update: 2026-10-31. These are explicit engineering defaults for team review, not a claim that a mentor has already approved them. Change output-affecting semantics by publishing new extractor/policy/schema versions and updating fixtures.
+
+## Snapshot and history
+
+- Resolve a single revision to a full SHA before submission. The worker receives that SHA, never a moving branch name. Reject non-Git, bare, nested roots, unborn HEAD, invalid refs and option-like revisions.
+- Source comes from regular Python blobs in the pinned tree via object IDs. Never import or execute target source. Symlinks, submodules, unsupported paths and configured directories are excluded and reported.
+- Metadata includes every reachable commit (subject to a hard limit), hash, parents, author and committer Unix timestamps and original author email. Unreachable branch commits never enter the snapshot. Author email is case-folded; .mailmap is intentionally not applied.
+- **History policy first-parent-rename50-v1:** file metrics walk the first-parent lineage. A merge is measured once against its first parent, including conflict-resolution edits. Side-branch commits are recorded in metadata but not counted a second time in metrics. Contributors are authors of these counted first-parent changes, including the merge author; they are not a count of every person who contributed on merged branches.
+- Renames use Git similarity >=50%, no copy detection, unlimited rename candidate checking within the scan deadline. Pure renames count as a touch with zero churn. Trace old paths backwards, stop at an add to avoid mixing a deleted/recreated path with an earlier file incarnation. Ambiguous/type-changing history is missing, not invented.
+- Feature history includes all reliable first-parent file lineage available at the selected snapshot. There is no 90-day feature cutoff or wall-clock-now input. The proposed 90-day *future label* horizon is a separate research policy and is not implemented by this extractor. `history_scope=all` records this choice. `window_start_timestamp` is the earliest reachable commit timestamp; `in_window` means the commit is available at the snapshot, while only first-parent lineage changes contribute to file features. Former `file-python-s2-v1` reports used a 90-day lookback and must not be compared as if they had the same feature definitions.
+- Shallow history and non-monotonic commit times invalidate temporal/history features. Static source can still be analyzed. Values become null with reason flags. Obtain full history before claiming complete historical metrics.
+- A repository that exceeds commit/file/source/time limits fails explicitly. It never produces a silently truncated successful report. Config defaults: 10,000 reachable commits; 2,000 eligible Python files; 2 MiB per blob; 200 MiB total eligible source; 120 seconds. Per-blob excess is a flagged skipped source; total excess fails the scan.
+- Git subprocesses have timeouts, minimal environment, no global/system config, no prompts, hooks, fsmonitor, textconv, external diff, replacement objects, grafts or lazy network fetch. Temporary output spooling limits in-memory output to 32 MiB per metadata call. This is a local MVP bound, not a hardened sandbox for arbitrary hostile repositories.
+
+## Feature dictionary — file-python-s2-v2
+
+| Field | Definition | Unit |
+|---|---|---|
+| added_lines / deleted_lines | Sum of textual numstat changes across all reliable first-parent file lineage at the snapshot | lines |
+| churn | added_lines + deleted_lines | lines |
+| loc | Physical decoded source lines at the snapshot, including blank/comment lines; empty file = 0 | lines |
+| relative_churn | churn / max(loc, 1); denominator convention is part of this version | ratio |
+| touching_commits | Distinct counted first-parent commits touching the file in its lifetime; rename is a touch | commits |
+| change_frequency | touching_commits / max(file_age_days, 1); one-day floor avoids division by zero for a new file | commits/day |
+| contributor_count | Distinct case-folded author emails on counted lifetime changes | authors |
+| file_age_days | (snapshot time - first observed change of the current incarnation on first-parent lineage) / 86400, following renames | days |
+| recency_days | (snapshot time - last observed change on the same lineage) / 86400 | days |
+| function_count | Number of named sync/async functions, including nested functions and methods | functions |
+| max_complexity | Maximum raw function complexity; no named functions => null / NO_FUNCTIONS | decisions + 1 |
+
+Missing data: every null feature has one nonempty reason in missing_flags. A legitimate zero has no missing flag. Binary/unreliable history is not zero churn. Function parse failure is not zero complexity. No ML score is produced by Sprint 2; risk_score stays null.
+
+Training and inference both call extraction.extract and sprint2_contracts.feature_vector. extraction.dataset_rows exports identical feature names/types/values and missing flags with SHA, schema and configuration hash. It does not infer labels from commit message keywords and does not fit preprocessing or models.
+
+## Function policy — python-ast-decisions-v1
+
+This is a deliberately specified decision-count metric; it is not a claim of exact Radon/McCabe compatibility. Start each named function at 1, then count its own body:
+
+- +1 for each if, conditional expression, for/async-for, while, except handler and assert.
+- +number of operands minus 1 for boolean and/or.
+- +1 for each comprehension generator and +1 per comprehension filter.
+- +1 for each non-wildcard match case, +1 for each case guard. Boolean decisions inside guards are counted separately.
+- Nested function/class/lambda bodies do not increase the enclosing function's score. Named nested functions are measured separately. Lambdas do not receive separate records. Decorators/default-argument evaluation is outside the function body's score.
+- Qualified names use class scopes and <locals> for nested scopes; duplicate qualified names get a 1-based definition_index in source order.
+- Source lines are 1-based inclusive, from def/async def through end_lineno. Decorator lines are outside this range.
+- Detect source encoding using Python's encoding-cookie/BOM rules. Binary, unsupported encoding, syntax errors, excessive size and recursion failures receive reason flags. Never execute source.
+- priority_percentile remains null in Sprint 2. Ranking policy/ML prediction belongs to later work; raw complexity is ready for that integration.
+
+Sources for parser and Git output semantics: [Python ast](https://docs.python.org/3/library/ast.html), [git diff-tree](https://git-scm.com/docs/git-diff-tree), [git log](https://git-scm.com/docs/git-log). Metric formulas and policy decisions above are GIRA's implementation definitions, not formulas mandated by these references.
+
+## API and persistence
+
+- Start backend.sprint2_api to serve v2 plus the legacy v1 routes. v2 is the Sprint 2 path; v1 remains the original RAM-backed prototype with its original metrics semantics. The extension defaults to v2; setting gira.apiVersion=v1 deliberately selects legacy behavior.
+- All routes require the per-session bearer token and bind to 127.0.0.1. The service binds exactly one canonical repository root. The extension validates local/trusted workspace and exact canonical root before sending scans; multi-root requires explicit selection.
+- Repository ID is UUIDv5 of canonical local path (case-folded on Windows). Moving a repo changes its identity. No remote URL or user account is needed.
+- POST /api/v2/scans accepts repository_id, revision, model_id=git-metrics-only, configuration_id=python-sprint2-v2 and reuse_completed. Full configuration is server-owned, loaded at startup from backend/sprint2_config.json if --config is supplied; it is recorded with the scan.
+- GET /api/v2/scans/{id}: persisted status. GET .../result: completed report. GET .../functions: shared FunctionPage contract with actual extracted functions, counts and failures. Empty completed analysis differs from failed/not-run.
+- SQLite stores SHA, schema, configuration/hash, cache identity, original request, status, report (including runtime/extractor/policy metadata) and creation time. Migration 1 is recorded in PRAGMA user_version. Unknown future migration versions are rejected.
+- Store the database outside the analyzed repo. One service owns a DB through an OS advisory lock. One v2 scan at a time per repository. Publish result/status atomically; a failure leaves earlier completed reports intact.
+- At startup after acquiring the DB lock, interrupted accepted/running scans become failed with SCAN_INTERRUPTED; they are never marked completed. Starting a new scan is required.
+- Cache identity includes repository, full SHA, full config, feature schema, extractor version, Python/Git runtime and shallow boundary. Dirty state and whether workspace HEAD differs are respected. Restart can reuse a completed scan. A cache hit preserves the original request/revision provenance of that saved report.
+- Client Cancel stops waiting; it does not kill the worker. Worker timeout is bounded independently. Manual visual acceptance in a VS Code Extension Development Host remains a team acceptance step.
+
+## Compatibility and remaining acceptance
+
+Tested locally with Python 3.14.3, the existing requirements-api-test.lock.txt, Git on Windows and the extension's locked TypeScript dependencies. Runtime is included in output; Python grammar differences can affect parsing, so compare like runtimes when reviewing evidence. The existing Dockerfile is the legacy scanner image, not the Sprint 2 service launcher.
+
+Code and automated evidence do not substitute for peer review, mentor confirmation of provisional research windows, approved team policy or merge into the delivery branch. No Jira status is automatically changed by this implementation.

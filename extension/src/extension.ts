@@ -72,6 +72,7 @@ export function activate(context: vscode.ExtensionContext): void {
             return await scanStub(join(context.extensionPath, 'fixtures'), scenario, status => update(progressMessage(status), status.progress_percent));
           }
           return await scanService({ endpoint, token,
+            apiVersion: config.get<'v1' | 'v2'>('apiVersion', 'v2'),
             requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
             scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
           }, folder.uri.fsPath, config.get<string>('revision', 'HEAD'),

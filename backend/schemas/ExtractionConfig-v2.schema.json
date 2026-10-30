@@ -1,0 +1,77 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "history_scope": {
+      "const": "all",
+      "default": "all",
+      "title": "History Scope",
+      "type": "string"
+    },
+    "history_policy": {
+      "const": "first-parent-rename50-v1",
+      "default": "first-parent-rename50-v1",
+      "title": "History Policy",
+      "type": "string"
+    },
+    "function_policy": {
+      "const": "python-ast-decisions-v1",
+      "default": "python-ast-decisions-v1",
+      "title": "Function Policy",
+      "type": "string"
+    },
+    "exclusions": {
+      "default": [
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        "vendor",
+        "dist",
+        "build"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "title": "Exclusions",
+      "type": "array"
+    },
+    "max_commits": {
+      "default": 10000,
+      "maximum": 100000,
+      "minimum": 1,
+      "title": "Max Commits",
+      "type": "integer"
+    },
+    "max_files": {
+      "default": 2000,
+      "maximum": 10000,
+      "minimum": 1,
+      "title": "Max Files",
+      "type": "integer"
+    },
+    "max_blob_bytes": {
+      "default": 2097152,
+      "maximum": 20971520,
+      "minimum": 1,
+      "title": "Max Blob Bytes",
+      "type": "integer"
+    },
+    "max_total_blob_bytes": {
+      "default": 209715200,
+      "maximum": 1073741824,
+      "minimum": 1,
+      "title": "Max Total Blob Bytes",
+      "type": "integer"
+    },
+    "timeout_seconds": {
+      "default": 120,
+      "maximum": 3600,
+      "minimum": 1,
+      "title": "Timeout Seconds",
+      "type": "integer"
+    }
+  },
+  "title": "ExtractionConfig",
+  "type": "object"
+}
