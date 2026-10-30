@@ -120,12 +120,11 @@
     "ExtractionConfig": {
       "additionalProperties": false,
       "properties": {
-        "lookback_days": {
-          "default": 90,
-          "maximum": 36500,
-          "minimum": 1,
-          "title": "Lookback Days",
-          "type": "integer"
+        "history_scope": {
+          "const": "all",
+          "default": "all",
+          "title": "History Scope",
+          "type": "string"
         },
         "history_policy": {
           "const": "first-parent-rename50-v1",
@@ -660,20 +659,20 @@
   "additionalProperties": false,
   "properties": {
     "result_schema_version": {
-      "const": "git-report-s2-v1",
-      "default": "git-report-s2-v1",
+      "const": "git-report-s2-v2",
+      "default": "git-report-s2-v2",
       "title": "Result Schema Version",
       "type": "string"
     },
     "feature_schema_version": {
-      "const": "file-python-s2-v1",
-      "default": "file-python-s2-v1",
+      "const": "file-python-s2-v2",
+      "default": "file-python-s2-v2",
       "title": "Feature Schema Version",
       "type": "string"
     },
     "extractor_version": {
-      "const": "git-python-s2-1",
-      "default": "git-python-s2-1",
+      "const": "git-python-s2-2",
+      "default": "git-python-s2-2",
       "title": "Extractor Version",
       "type": "string"
     },

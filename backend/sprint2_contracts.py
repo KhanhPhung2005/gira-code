@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.api_contracts import FunctionResult, GitOid, ReportWarning, ScanRequest
 
-EXTRACTOR_VERSION = 'git-python-s2-1'
-FEATURE_SCHEMA = 'file-python-s2-v1'
+EXTRACTOR_VERSION = 'git-python-s2-2'
+FEATURE_SCHEMA = 'file-python-s2-v2'
 FUNCTION_POLICY = 'python-ast-decisions-v1'
 HISTORY_POLICY = 'first-parent-rename50-v1'
 FEATURE_NAMES = (
@@ -23,7 +23,7 @@ class Model(BaseModel):
 
 class ExtractionConfig(Model):
     model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
-    lookback_days: int = Field(default=90, ge=1, le=36500)
+    history_scope: Literal['all'] = 'all'
     history_policy: Literal['first-parent-rename50-v1'] = HISTORY_POLICY
     function_policy: Literal['python-ast-decisions-v1'] = FUNCTION_POLICY
     exclusions: tuple[str, ...] = ('.git', '.venv', 'venv', 'node_modules', '__pycache__', 'vendor', 'dist', 'build')
@@ -42,7 +42,7 @@ class ExtractionConfig(Model):
 
 class Sprint2Request(ScanRequest):
     model_id: Literal['git-metrics-only'] = 'git-metrics-only'
-    configuration_id: Literal['python-sprint2-v1'] = 'python-sprint2-v1'
+    configuration_id: Literal['python-sprint2-v2'] = 'python-sprint2-v2'
 
 
 class CommitMetadata(Model):
@@ -93,8 +93,10 @@ class Sprint2File(Model):
         for name in FEATURE_NAMES:
             if (getattr(self, name) is None) != (name in self.missing_flags):
                 raise ValueError(f'{name}: null requires a missing reason; observed values must not have one')
-        if self.churn is not None and self.churn != self.added_lines + self.deleted_lines:
-            raise ValueError('churn must equal added_lines + deleted_lines')
+        if self.churn is not None:
+            if (self.added_lines is None or self.deleted_lines is None or
+                    self.churn != self.added_lines + self.deleted_lines):
+                raise ValueError('churn must equal added_lines + deleted_lines')
         if self.function_analysis_status == 'completed':
             if self.function_count != len(self.functions):
                 raise ValueError('function_count must match extracted functions')
@@ -104,9 +106,9 @@ class Sprint2File(Model):
 
 
 class ExtractionResult(Model):
-    result_schema_version: Literal['git-report-s2-v1'] = 'git-report-s2-v1'
-    feature_schema_version: Literal['file-python-s2-v1'] = FEATURE_SCHEMA
-    extractor_version: Literal['git-python-s2-1'] = EXTRACTOR_VERSION
+    result_schema_version: Literal['git-report-s2-v2'] = 'git-report-s2-v2'
+    feature_schema_version: Literal['file-python-s2-v2'] = FEATURE_SCHEMA
+    extractor_version: Literal['git-python-s2-2'] = EXTRACTOR_VERSION
     full_commit_hash: GitOid
     snapshot_timestamp: int
     window_start_timestamp: int

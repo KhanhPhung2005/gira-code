@@ -1,5 +1,5 @@
 {
-  "lookback_days": 90,
+  "history_scope": "all",
   "history_policy": "first-parent-rename50-v1",
   "function_policy": "python-ast-decisions-v1",
   "exclusions": [

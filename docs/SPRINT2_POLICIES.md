@@ -1,6 +1,6 @@
 # Sprint 2 extraction policies
 
-Implementation baseline: 2026-10-29. These are explicit engineering defaults for team review, not a claim that a mentor has already approved them. Change output-affecting semantics by publishing new extractor/policy/schema versions and updating fixtures.
+Implementation baseline: 2026-10-29; all-history feature update: 2026-10-31. These are explicit engineering defaults for team review, not a claim that a mentor has already approved them. Change output-affecting semantics by publishing new extractor/policy/schema versions and updating fixtures.
 
 ## Snapshot and history
 
@@ -9,22 +9,22 @@ Implementation baseline: 2026-10-29. These are explicit engineering defaults for
 - Metadata includes every reachable commit (subject to a hard limit), hash, parents, author and committer Unix timestamps and original author email. Unreachable branch commits never enter the snapshot. Author email is case-folded; .mailmap is intentionally not applied.
 - **History policy first-parent-rename50-v1:** file metrics walk the first-parent lineage. A merge is measured once against its first parent, including conflict-resolution edits. Side-branch commits are recorded in metadata but not counted a second time in metrics. Contributors are authors of these counted first-parent changes, including the merge author; they are not a count of every person who contributed on merged branches.
 - Renames use Git similarity >=50%, no copy detection, unlimited rename candidate checking within the scan deadline. Pure renames count as a touch with zero churn. Trace old paths backwards, stop at an add to avoid mixing a deleted/recreated path with an earlier file incarnation. Ambiguous/type-changing history is missing, not invented.
-- Window is inclusive [snapshot committer time - lookback_days * 86400, snapshot committer time]. Default 90 days. This is a feature lookback, not the future label horizon. There is no wall-clock-now input in features. Extract all reachable metadata before filtering timestamps; do not rely on chronological Git traversal stopping at a date.
+- Feature history includes all reliable first-parent file lineage available at the selected snapshot. There is no 90-day feature cutoff or wall-clock-now input. The proposed 90-day *future label* horizon is a separate research policy and is not implemented by this extractor. `history_scope=all` records this choice. `window_start_timestamp` is the earliest reachable commit timestamp; `in_window` means the commit is available at the snapshot, while only first-parent lineage changes contribute to file features. Former `file-python-s2-v1` reports used a 90-day lookback and must not be compared as if they had the same feature definitions.
 - Shallow history and non-monotonic commit times invalidate temporal/history features. Static source can still be analyzed. Values become null with reason flags. Obtain full history before claiming complete historical metrics.
 - A repository that exceeds commit/file/source/time limits fails explicitly. It never produces a silently truncated successful report. Config defaults: 10,000 reachable commits; 2,000 eligible Python files; 2 MiB per blob; 200 MiB total eligible source; 120 seconds. Per-blob excess is a flagged skipped source; total excess fails the scan.
 - Git subprocesses have timeouts, minimal environment, no global/system config, no prompts, hooks, fsmonitor, textconv, external diff, replacement objects, grafts or lazy network fetch. Temporary output spooling limits in-memory output to 32 MiB per metadata call. This is a local MVP bound, not a hardened sandbox for arbitrary hostile repositories.
 
-## Feature dictionary — file-python-s2-v1
+## Feature dictionary — file-python-s2-v2
 
 | Field | Definition | Unit |
 |---|---|---|
-| added_lines / deleted_lines | Sum of textual numstat changes in the window along the selected first-parent file lineage | lines |
+| added_lines / deleted_lines | Sum of textual numstat changes across all reliable first-parent file lineage at the snapshot | lines |
 | churn | added_lines + deleted_lines | lines |
 | loc | Physical decoded source lines at the snapshot, including blank/comment lines; empty file = 0 | lines |
 | relative_churn | churn / max(loc, 1); denominator convention is part of this version | ratio |
-| touching_commits | Distinct counted first-parent commits touching the file in the window; rename is a touch | commits |
-| change_frequency | touching_commits / configured lookback_days; denominator does not shrink for young files | commits/day |
-| contributor_count | Distinct case-folded author emails on counted changes in the window | authors |
+| touching_commits | Distinct counted first-parent commits touching the file in its lifetime; rename is a touch | commits |
+| change_frequency | touching_commits / max(file_age_days, 1); one-day floor avoids division by zero for a new file | commits/day |
+| contributor_count | Distinct case-folded author emails on counted lifetime changes | authors |
 | file_age_days | (snapshot time - first observed change of the current incarnation on first-parent lineage) / 86400, following renames | days |
 | recency_days | (snapshot time - last observed change on the same lineage) / 86400 | days |
 | function_count | Number of named sync/async functions, including nested functions and methods | functions |
@@ -55,7 +55,7 @@ Sources for parser and Git output semantics: [Python ast](https://docs.python.or
 - Start backend.sprint2_api to serve v2 plus the legacy v1 routes. v2 is the Sprint 2 path; v1 remains the original RAM-backed prototype with its original metrics semantics. The extension defaults to v2; setting gira.apiVersion=v1 deliberately selects legacy behavior.
 - All routes require the per-session bearer token and bind to 127.0.0.1. The service binds exactly one canonical repository root. The extension validates local/trusted workspace and exact canonical root before sending scans; multi-root requires explicit selection.
 - Repository ID is UUIDv5 of canonical local path (case-folded on Windows). Moving a repo changes its identity. No remote URL or user account is needed.
-- POST /api/v2/scans accepts repository_id, revision, model_id=git-metrics-only, configuration_id=python-sprint2-v1 and reuse_completed. Full configuration is server-owned, loaded at startup from backend/sprint2_config.json if --config is supplied; it is recorded with the scan.
+- POST /api/v2/scans accepts repository_id, revision, model_id=git-metrics-only, configuration_id=python-sprint2-v2 and reuse_completed. Full configuration is server-owned, loaded at startup from backend/sprint2_config.json if --config is supplied; it is recorded with the scan.
 - GET /api/v2/scans/{id}: persisted status. GET .../result: completed report. GET .../functions: shared FunctionPage contract with actual extracted functions, counts and failures. Empty completed analysis differs from failed/not-run.
 - SQLite stores SHA, schema, configuration/hash, cache identity, original request, status, report (including runtime/extractor/policy metadata) and creation time. Migration 1 is recorded in PRAGMA user_version. Unknown future migration versions are rejected.
 - Store the database outside the analyzed repo. One service owns a DB through an OS advisory lock. One v2 scan at a time per repository. Publish result/status atomically; a failure leaves earlier completed reports intact.

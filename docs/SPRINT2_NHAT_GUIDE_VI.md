@@ -92,7 +92,7 @@ Lệnh Set-Clipboard giúp dán token vào hộp mật khẩu của extension. D
 
 SQLite mặc định nằm trong %LOCALAPPDATA%\GIRA\sprint2. Có thể chọn đường dẫn ngoài repo bằng --database. Mỗi database chỉ cho một tiến trình service sở hữu. Dừng bằng Ctrl+C trước khi chạy service khác trên cùng cổng/database.
 
-Muốn đổi lookback, copy backend/sprint2_config.json ra chỗ riêng, đổi lookback_days, rồi dùng --config với file mới và khởi động lại. Report ghi nguyên cấu hình/hash; thay cấu hình sẽ không reuse kết quả cũ. Không sửa version policy để giả rằng thuật toán đã thay đổi.
+Feature schema `file-python-s2-v2` dùng toàn bộ lịch sử first-parent đáng tin cậy trước/tại commit đã chọn (`history_scope=all`); không còn `lookback_days`. Cửa sổ 90 ngày sau commit chỉ dành cho nhãn nghiên cứu, chưa được extractor tính. Report ghi nguyên cấu hình/hash; thay cấu hình sẽ không reuse kết quả cũ. Không sửa version policy để giả rằng thuật toán đã thay đổi.
 
 ## 6. Chạy extension thật trong VS Code
 

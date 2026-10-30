@@ -7,7 +7,7 @@ function escape(value: string): string {
 }
 
 export function renderReport(result: ScanResult, workspaceName: string, stub = true, stale?: string): string {
-  const sprint2 = result.feature_schema_version === 'file-python-s2-v1';
+  const sprint2 = result.feature_schema_version === 'file-python-s2-v2';
   const metric = (value: number | null | undefined) => value == null ? 'Không đủ dữ liệu' : Number.isInteger(value) ? String(value) : value.toFixed(4);
   const title = stub ? 'GIRA — Kết quả quét giả lập' : 'GIRA — Kết quả trích xuất Git';
   const rows = result.files.map(file => `<tr><td>${escape(file.path)}</td>
@@ -30,7 +30,7 @@ export function renderReport(result: ScanResult, workspaceName: string, stub = t
     <p>Revision${stub ? ' mẫu' : ''}: ${escape(result.revision)} · Commit${stub ? ' mẫu' : ''}: <code>${escape(result.full_commit_hash)}</code></p>
     <p>Scan ID: <code>${escape(result.scan_id)}</code></p>
     <p>Số file: ${result.files.length}</p>
-    ${sprint2 && result.configuration ? `<p>Cửa sổ lịch sử: ${result.configuration.lookback_days} ngày. Policy: ${escape(result.configuration.history_policy)} / ${escape(result.configuration.function_policy)}</p>` : ''}
+    ${sprint2 && result.configuration ? `<p>Lịch sử: toàn bộ lineage có tại commit đã chọn. Policy: ${escape(result.configuration.history_policy)} / ${escape(result.configuration.function_policy)}</p>` : ''}
     ${result.files.length ? `<div class="table"><table><thead><tr><th>File</th><th>Thêm</th><th>Xóa</th><th>Churn</th><th>Commit</th><th>Contributor</th><th>Risk score</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p>Không có file Python trong kết quả.</p>'}
     ${sprint2 ? `<h2>Đặc trưng tại snapshot</h2><div class="table"><table><thead><tr><th>File</th><th>LOC</th><th>Relative churn</th><th>Commit/ngày</th><th>Tuổi file (ngày)</th><th>Recency (ngày)</th></tr></thead><tbody>${result.files.map(f => `<tr><td>${escape(f.path)}</td><td>${metric(f.loc)}</td><td>${metric(f.relative_churn)}</td><td>${metric(f.change_frequency)}</td><td>${metric(f.file_age_days)}</td><td>${metric(f.recency_days)}</td></tr>`).join('')}</tbody></table></div>
       <h2>Hàm Python</h2><div class="table"><table><thead><tr><th>File</th><th>Hàm</th><th>Dòng</th><th>Complexity</th></tr></thead><tbody>${result.files.flatMap(f => (f.functions ?? []).map(fn => `<tr><td>${escape(f.path)}</td><td>${escape(fn.qualified_name)}</td><td>${fn.start_line}–${fn.end_line}</td><td>${metric(fn.raw_complexity)}</td></tr>`)).join('')}</tbody></table></div>

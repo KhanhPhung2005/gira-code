@@ -17,8 +17,8 @@
       "type": "string"
     },
     "configuration_id": {
-      "const": "python-sprint2-v1",
-      "default": "python-sprint2-v1",
+      "const": "python-sprint2-v2",
+      "default": "python-sprint2-v2",
       "title": "Configuration Id",
       "type": "string"
     },
