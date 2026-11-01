@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ScanResult, ScanStatus } from './stub';
+import { ScanResult, ScanStatus, FunctionAnalysis, FunctionResult } from './stub';
 
 export class ServiceError extends Error {
   constructor(public readonly code: string) { super(code); }
@@ -8,6 +8,8 @@ export class ServiceError extends Error {
 export function explainError(error: unknown): string {
   const code = error instanceof ServiceError ? error.code : 'CONNECTION_FAILED';
   const messages: Record<string, string> = {
+    RESCAN_REQUIRED: 'Báo cáo dùng phiên bản cũ. Hãy chạy Scan mới.',
+    INVALID_CURSOR: 'Trang function không còn hợp lệ. Hãy chạy Scan để tải lại báo cáo.',
     TOKEN_INVALID: 'Token không hợp lệ. Chạy GIRA: Set Session Token rồi nhập token của backend.',
     WORKSPACE_NOT_GIT: 'Thư mục backend đang phục vụ không phải Git repository.',
     REPOSITORY_MISMATCH: 'Workspace không khớp repository của backend. Mở đúng Git root hoặc khởi động backend với --repository đúng thư mục.',
@@ -45,7 +47,8 @@ const sha = (v: unknown): v is string => typeof v === 'string' && /^([0-9a-f]{40
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 function requireValid(condition: unknown): asserts condition { if (!condition) { throw new ServiceError('INVALID_RESPONSE'); } }
 function warnings(value: unknown): asserts value is Array<{code: string; message: string}> {
-  requireValid(Array.isArray(value) && value.every(w => object(w) && typeof w.code === 'string' && typeof w.message === 'string'));
+  requireValid(Array.isArray(value) && value.every(w => object(w) && typeof w.code === 'string' && typeof w.message === 'string' &&
+    (w.file_path == null || typeof w.file_path === 'string') && (w.next_action == null || typeof w.next_action === 'string')));
 }
 export function parseStatus(value: unknown, id: string): ScanStatus {
   requireValid(object(value) && value.scan_id === id &&
@@ -136,7 +139,8 @@ export async function scanService(options: ClientOptions, workspacePath: string,
   try {
     report({ message: 'Đang kết nối backend…' });
     const health = await request(`${prefix}/health`);
-    requireValid(health?.status === 'ready' && health.api_version === version && health.engine_mode === (version === 'v2' ? 'git-python-sprint2' : 'git-metrics-prototype'));
+    requireValid(health?.status === 'ready' && health.api_version === version && (health.engine_mode === 'git-python-sprint2' || (version === 'v1' && health.engine_mode === 'git-metrics-prototype')));
+    const sprint2 = health.engine_mode === 'git-python-sprint2';
     report({ message: 'Đang kiểm tra repository…' });
     const repository = await request(`${prefix}/repository`);
     requireValid(object(repository) && uuid(repository.repository_id) && typeof repository.root_path === 'string');
@@ -149,7 +153,7 @@ export async function scanService(options: ClientOptions, workspacePath: string,
     if (selected !== bound) { throw new ServiceError('REPOSITORY_MISMATCH'); }
     report({ message: 'Repository hợp lệ. Đang kiểm tra revision và gửi yêu cầu…' });
     const accepted = await request(`${prefix}/scans`, { repository_id: repository.repository_id, revision,
-      model_id: 'git-metrics-only', configuration_id: version === 'v2' ? 'python-sprint2-v2' : 'python-mvp-v1', reuse_completed: true });
+      model_id: 'git-metrics-only', configuration_id: sprint2 ? 'python-sprint2-v2' : 'python-mvp-v1', reuse_completed: true });
     requireValid(object(accepted) && uuid(accepted.scan_id) && sha(accepted.full_commit_hash) &&
       ((accepted.status === 'accepted' && accepted.reused === false) || (accepted.status === 'completed' && accepted.reused === true)));
     // Construct routes locally; never forward the bearer token to response-provided URLs.
@@ -158,14 +162,48 @@ export async function scanService(options: ClientOptions, workspacePath: string,
     else { report({ message: 'Đã nhận yêu cầu quét.' }); }
     while (true) {
       const status = parseStatus(await request(route), accepted.scan_id);
-      report({ message: progressMessage(status), status });
+      if (sprint2 && version === 'v1' && status.status === 'completed') {
+        report({ message: 'Trích xuất hoàn tất. Đang tải báo cáo và function…' });
+      } else { report({ message: progressMessage(status), status }); }
       if (status.status === 'completed') { break; }
       if (status.status === 'failed' || status.status === 'timed_out') { throw new ServiceError(status.error?.code ?? 'WORKER_FAILED'); }
       try { await delay(options.pollIntervalMs, undefined, { signal: controller.signal }); }
       catch { throw controller.signal.reason; }
     }
-    const parse = version === 'v2' ? parseSprint2Result : parseResult;
+    const separateFunctions = sprint2 && version === 'v1';
+    const parse = separateFunctions ? parseManifest : sprint2 ? parseSprint2Result : parseResult;
     const result = parse(await request(`${route}/result`), accepted.scan_id, repository.repository_id, accepted.full_commit_hash);
+    if (separateFunctions) {
+      const items: FunctionResult[] = [];
+      const seenCursors = new Set<string>(), seenFunctions = new Set<string>();
+      const filePaths = new Set(result.files.map(file => file.path));
+      let cursor: string | null = null;
+      do {
+        report({ message: `Đang tải function: ${items.length}/${result.function_analysis!.total_functions}…` });
+        const page = parseFunctionPage(await request(`${route}/functions?limit=100${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`),
+          result.scan_id, result.full_commit_hash, result.function_analysis!, filePaths);
+        requireValid(page.items.length <= 100);
+        for (const fn of page.items) {
+          const key = JSON.stringify([fn.file_path, fn.qualified_name, fn.definition_index]);
+          requireValid(!seenFunctions.has(key)); seenFunctions.add(key); items.push(fn);
+        }
+        requireValid(items.length <= result.function_analysis!.total_functions);
+        cursor = page.next_cursor;
+        if (cursor !== null) {
+          requireValid(page.items.length > 0 && items.length < result.function_analysis!.total_functions && !seenCursors.has(cursor));
+          seenCursors.add(cursor);
+        }
+        for (const warning of page.warnings) {
+          if (!result.warnings.some(existing => JSON.stringify(existing) === JSON.stringify(warning))) result.warnings.push(warning);
+        }
+      } while (cursor !== null);
+      requireValid(items.length === result.function_analysis!.total_functions);
+      for (const file of result.files) {
+        requireValid(items.filter(fn => fn.file_path === file.path).length === (file.function_count ?? 0));
+      }
+      result.functions = items;
+      report({ message: `Đã tải ${items.length} function.` });
+    }
     controller.signal.throwIfAborted();
     return result;
   } finally { clearTimeout(deadline); signal.removeEventListener('abort', abort); }
@@ -176,4 +214,61 @@ export function progressMessage(status: ScanStatus): string {
   const files = status.total_files == null ? '' : ` (${status.processed_files}/${status.total_files} file)`;
   const dirty = status.warnings?.some(w => w.code === 'DIRTY_WORKING_TREE') ? ' — Có thay đổi chưa commit; chỉ phân tích commit đã chọn.' : '';
   return title + percent + files + dirty;
+}
+
+
+const coverageKeys = ['attempted_files', 'parsed_files', 'failed_files', 'syntax_error_files', 'skipped_files', 'total_functions'] as const;
+function parseAnalysis(value: unknown): FunctionAnalysis {
+  requireValid(object(value) && ['not_run', 'completed', 'partial', 'failed'].includes(value.function_analysis_status) &&
+    (value.reason === null || typeof value.reason === 'string') && coverageKeys.every(key => count(value[key])) &&
+    value.attempted_files === value.parsed_files + value.failed_files && value.syntax_error_files <= value.failed_files);
+  const state = value.function_analysis_status;
+  requireValid(state !== 'not_run' || (value.attempted_files === 0 && value.total_functions === 0 && !!value.reason));
+  requireValid(state !== 'failed' || (value.parsed_files === 0 && value.failed_files > 0 && value.total_functions === 0 && !!value.reason));
+  requireValid(state !== 'completed' || (value.parsed_files > 0 && value.failed_files === 0 && value.skipped_files === 0));
+  requireValid(state !== 'partial' || (value.parsed_files > 0 && value.failed_files + value.skipped_files > 0 && !!value.reason));
+  return value as FunctionAnalysis;
+}
+
+export function parseManifest(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
+  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v3' && Array.isArray(value.files));
+  const analysis = parseAnalysis(value.function_analysis);
+  requireValid(value.files.every((file: unknown) => object(file) && !('functions' in file) &&
+    ['completed', 'failed', 'skipped'].includes(file.function_analysis_status) &&
+    (file.function_analysis_status === 'completed' ? count(file.function_count) : file.function_count === null)));
+  requireValid(new Set(value.files.map((file: any) => file.path)).size === value.files.length);
+  requireValid(value.files.length === analysis.attempted_files + analysis.skipped_files &&
+    value.files.filter((file: any) => file.function_analysis_status === 'completed').length === analysis.parsed_files &&
+    value.files.filter((file: any) => file.function_analysis_status === 'failed').length === analysis.failed_files &&
+    value.files.reduce((sum: number, file: any) => sum + (file.function_count ?? 0), 0) === analysis.total_functions);
+  // Reuse metric validation without treating functions as part of the wire manifest.
+  parseSprint2Result({ ...value, result_schema_version: 'git-report-s2-v2',
+    files: value.files.map((file: any) => ({ ...file, functions: [] })) }, id, repositoryId, hash);
+  return value as unknown as ScanResult;
+}
+
+export function parseFunctionPage(value: unknown, id: string, hash: string, analysis: FunctionAnalysis, paths: Set<string>):
+  { items: FunctionResult[]; next_cursor: string | null; warnings: ScanResult['warnings'] } {
+  requireValid(object(value) && value.function_page_schema_version === 'function-page-v1' && value.scan_id === id &&
+    value.full_commit_hash === hash && Array.isArray(value.items) &&
+    (value.next_cursor === null || (typeof value.next_cursor === 'string' && value.next_cursor.length > 0 && value.next_cursor.length <= 1024)));
+  const summary = parseAnalysis(value);
+  requireValid([...coverageKeys, 'reason', 'function_analysis_status'].every(key => value[key] === (analysis as any)[key]));
+  requireValid(value.items.length <= summary.total_functions);
+  warnings(value.warnings);
+  for (const fn of value.items) {
+    requireValid(object(fn) && paths.has(fn.file_path) && typeof fn.qualified_name === 'string' && fn.qualified_name.length > 0 &&
+      count(fn.definition_index) && fn.definition_index >= 1 && count(fn.start_line) && fn.start_line >= 1 &&
+      count(fn.end_line) && fn.end_line >= fn.start_line && typeof fn.function_policy_version === 'string' && fn.function_policy_version.length > 0 &&
+      (fn.raw_complexity === null || (count(fn.raw_complexity) && fn.raw_complexity >= 1)) &&
+      (fn.priority_percentile === null || (typeof fn.priority_percentile === 'number' && Number.isFinite(fn.priority_percentile) && fn.priority_percentile >= 0 && fn.priority_percentile <= 1)) &&
+      ['eligible', 'ineligible'].includes(fn.eligibility) && (fn.reason === null || typeof fn.reason === 'string') && Array.isArray(fn.evidence));
+    requireValid(fn.eligibility === 'eligible' ? fn.raw_complexity !== null && fn.evidence.length > 0 : !!fn.reason && fn.priority_percentile === null);
+    for (const fact of fn.evidence) {
+      requireValid(object(fact) && fact.name === 'raw_complexity' && count(fact.value) && fact.value === fn.raw_complexity &&
+        fact.unit === 'decision_count_plus_one' && fact.definition_version === fn.function_policy_version &&
+        fact.source_kind === 'static_analysis' && fact.source_revision === hash && fact.window === null);
+    }
+  }
+  return value as any;
 }

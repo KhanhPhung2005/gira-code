@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.api_contracts import FunctionResult, GitOid, ReportWarning, ScanRequest
 
-EXTRACTOR_VERSION = 'git-python-s2-2'
+EXTRACTOR_VERSION = 'git-python-s2-3'
 FEATURE_SCHEMA = 'file-python-s2-v2'
 FUNCTION_POLICY = 'python-ast-decisions-v1'
 HISTORY_POLICY = 'first-parent-rename50-v1'
@@ -108,7 +108,7 @@ class Sprint2File(Model):
 class ExtractionResult(Model):
     result_schema_version: Literal['git-report-s2-v2'] = 'git-report-s2-v2'
     feature_schema_version: Literal['file-python-s2-v2'] = FEATURE_SCHEMA
-    extractor_version: Literal['git-python-s2-2'] = EXTRACTOR_VERSION
+    extractor_version: Literal['git-python-s2-3'] = EXTRACTOR_VERSION
     full_commit_hash: GitOid
     snapshot_timestamp: int
     window_start_timestamp: int

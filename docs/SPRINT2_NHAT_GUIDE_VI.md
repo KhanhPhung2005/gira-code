@@ -107,7 +107,7 @@ Feature schema `file-python-s2-v2` dùng toàn bộ lịch sử first-parent đ�
 9. Sửa file nhưng chưa commit rồi scan: phải cảnh báo dirty; source metrics vẫn từ SHA đã chọn.
 10. Thử revision không tồn tại: phải có lỗi, báo cáo thành công trước đó vẫn được giữ và ghi rõ là báo cáo cũ.
 
-Nếu hiện lỗi phiên bản API, kiểm backend đang chạy backend.sprint2_api chứ không phải backend.api cũ. Chỉ đặt gira.apiVersion=v1 khi chủ động demo prototype cũ; v1 không có tính năng/persistence Sprint 2.
+Nếu hiện lỗi phiên bản API, kiểm backend đang chạy backend.sprint2_api chứ không phải backend.api cũ. Extension mặc định gira.apiVersion=v1 với backend.sprint2_api: có SQLite và endpoint function riêng. Prototype cũ chỉ có khi chạy backend.api riêng.
 
 ## 7. Kiểm API bằng PowerShell, nếu muốn ghi bằng chứng
 
@@ -117,9 +117,9 @@ Mở PowerShell thứ hai, nhập token bằng Read-Host. Không lưu token vào
 $giraToken = Read-Host 'Paste session token'
 $giraHeaders = @{ Authorization = "Bearer $giraToken" }
 $giraBase = 'http://127.0.0.1:8765'
-$giraRepo = Invoke-RestMethod "$giraBase/api/v2/repository" -Headers $giraHeaders
-$giraBody = @{ repository_id=$giraRepo.repository_id; revision='HEAD'; model_id='git-metrics-only'; configuration_id='python-sprint2-v1'; reuse_completed=$true } | ConvertTo-Json
-$giraAccepted = Invoke-RestMethod "$giraBase/api/v2/scans" -Method Post -Headers $giraHeaders -ContentType 'application/json' -Body $giraBody
+$giraRepo = Invoke-RestMethod "$giraBase/api/v1/repository" -Headers $giraHeaders
+$giraBody = @{ repository_id=$giraRepo.repository_id; revision='HEAD'; model_id='git-metrics-only'; configuration_id='python-sprint2-v2'; reuse_completed=$true } | ConvertTo-Json
+$giraAccepted = Invoke-RestMethod "$giraBase/api/v1/scans" -Method Post -Headers $giraHeaders -ContentType 'application/json' -Body $giraBody
 do {
     Start-Sleep -Milliseconds 500
     $giraStatus = Invoke-RestMethod "$giraBase$($giraAccepted.status_url)" -Headers $giraHeaders

@@ -2,5 +2,6 @@
   "python.analysis.typeCheckingMode": "basic",
   "typescript.tsdk": "extension/node_modules/typescript/lib",
   "typescript.enablePromptUseWorkspaceTsdk": true,
-  "js/ts.tsdk.path": "extension/node_modules/typescript/lib"
+  "js/ts.tsdk.path": "extension/node_modules/typescript/lib",
+  "gira.apiVersion": "v1"
 }

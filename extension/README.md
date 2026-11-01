@@ -1,8 +1,10 @@
+> Cập nhật 30/10/2026: extension mặc định dùng API v1 của `backend.sprint2_api`. Sau `/result`, extension tải `/functions?limit=100` và các trang `next_cursor` trong extension host. Chạy `python -m backend.sprint2_api --repository <git-root>` với `GIRA_SESSION_TOKEN`. `gira.apiVersion=v2` chỉ dành cho tương thích cũ. Các hướng dẫn prototype phía dưới chỉ áp dụng khi chủ động chạy `backend.api`; client nhận diện prototype qua health.
+
 # GIRA extension — Sprint 2 (2.20 và 2.21)
 
 ## Backend Sprint 2 hoàn chỉnh — 29/10/2026
 
-Extension mặc định `gira.apiVersion = v2`. Chạy `python -m backend.sprint2_api --repository <git-root>` sau khi đặt `GIRA_SESSION_TOKEN`. Báo cáo có file features, missing flags và hàm Python/complexity thật; API v2 lưu SQLite. Chưa có điểm ML.
+Extension mặc định `gira.apiVersion = v1`. Chạy `python -m backend.sprint2_api --repository <git-root>` sau khi đặt `GIRA_SESSION_TOKEN`. Báo cáo có file features, missing flags và hàm Python/complexity thật; API v1 dùng SQLite; function lấy từ endpoint riêng có phân trang. Chưa có điểm ML.
 
 Xem [hướng dẫn đầy đủ tiếng Việt](../docs/SPRINT2_NHAT_GUIDE_VI.md) để cài đặt, demo, nghiệm thu và đưa vào develop.
 
