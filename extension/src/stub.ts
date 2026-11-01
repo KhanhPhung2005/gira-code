@@ -20,7 +20,7 @@ export interface ScanResult {
   function_analysis?: FunctionAnalysis;
   functions?: FunctionResult[];
   feature_schema_version?: string;
-  configuration?: { lookback_days: number; history_policy: string; function_policy: string };
+  configuration?: { history_scope: 'all'; history_policy: string; function_policy: string };
   scan_id: string;
   revision: string;
   full_commit_hash: string;

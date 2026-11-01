@@ -75,9 +75,9 @@ export interface ClientOptions {
   apiVersion?: 'v1' | 'v2';
 }
 export function parseSprint2Result(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
-  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v1' && value.feature_schema_version === 'file-python-s2-v1' &&
+  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v2' && value.feature_schema_version === 'file-python-s2-v2' &&
     value.scan_id === id && value.repository_id === repositoryId && value.full_commit_hash === hash && typeof value.revision === 'string' && Array.isArray(value.files) &&
-    object(value.configuration) && Number.isSafeInteger(value.configuration.lookback_days) && value.configuration.lookback_days > 0 &&
+    object(value.configuration) && value.configuration.history_scope === 'all' &&
     typeof value.configuration.history_policy === 'string' && typeof value.configuration.function_policy === 'string');
   warnings(value.warnings);
   const integers = ['added_lines', 'deleted_lines', 'churn', 'touching_commits', 'contributor_count', 'loc', 'function_count', 'max_complexity'];
@@ -153,7 +153,7 @@ export async function scanService(options: ClientOptions, workspacePath: string,
     if (selected !== bound) { throw new ServiceError('REPOSITORY_MISMATCH'); }
     report({ message: 'Repository hợp lệ. Đang kiểm tra revision và gửi yêu cầu…' });
     const accepted = await request(`${prefix}/scans`, { repository_id: repository.repository_id, revision,
-      model_id: 'git-metrics-only', configuration_id: sprint2 ? 'python-sprint2-v1' : 'python-mvp-v1', reuse_completed: true });
+      model_id: 'git-metrics-only', configuration_id: sprint2 ? 'python-sprint2-v2' : 'python-mvp-v1', reuse_completed: true });
     requireValid(object(accepted) && uuid(accepted.scan_id) && sha(accepted.full_commit_hash) &&
       ((accepted.status === 'accepted' && accepted.reused === false) || (accepted.status === 'completed' && accepted.reused === true)));
     // Construct routes locally; never forward the bearer token to response-provided URLs.
@@ -231,7 +231,7 @@ function parseAnalysis(value: unknown): FunctionAnalysis {
 }
 
 export function parseManifest(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
-  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v2' && Array.isArray(value.files));
+  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v3' && Array.isArray(value.files));
   const analysis = parseAnalysis(value.function_analysis);
   requireValid(value.files.every((file: unknown) => object(file) && !('functions' in file) &&
     ['completed', 'failed', 'skipped'].includes(file.function_analysis_status) &&
@@ -242,7 +242,7 @@ export function parseManifest(value: unknown, id: string, repositoryId: string, 
     value.files.filter((file: any) => file.function_analysis_status === 'failed').length === analysis.failed_files &&
     value.files.reduce((sum: number, file: any) => sum + (file.function_count ?? 0), 0) === analysis.total_functions);
   // Reuse metric validation without treating functions as part of the wire manifest.
-  parseSprint2Result({ ...value, result_schema_version: 'git-report-s2-v1',
+  parseSprint2Result({ ...value, result_schema_version: 'git-report-s2-v2',
     files: value.files.map((file: any) => ({ ...file, functions: [] })) }, id, repositoryId, hash);
   return value as unknown as ScanResult;
 }

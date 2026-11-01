@@ -5,9 +5,9 @@ const { renderReport } = require('../out/report');
 
 function report() {
   return {
-    result_schema_version: 'git-report-s2-v1', feature_schema_version: 'file-python-s2-v1',
+    result_schema_version: 'git-report-s2-v2', feature_schema_version: 'file-python-s2-v2',
     scan_id: 's', repository_id: 'r', full_commit_hash: 'a'.repeat(40), revision: 'HEAD', warnings: [],
-    configuration: { lookback_days: 90, history_policy: 'first-parent-rename50-v1', function_policy: 'python-ast-decisions-v1' },
+    configuration: { history_scope: 'all', history_policy: 'first-parent-rename50-v1', function_policy: 'python-ast-decisions-v1' },
     files: [{ path: 'sample.py', added_lines: null, deleted_lines: null, churn: null, relative_churn: null,
       touching_commits: null, change_frequency: null, contributor_count: null, file_age_days: null, recency_days: null,
       loc: 2, function_count: 1, max_complexity: 1, risk_score: null,

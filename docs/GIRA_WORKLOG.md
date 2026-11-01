@@ -1005,3 +1005,12 @@ Một phiên dài có thể có nhiều bản ghi theo mốc thay đổi. Khi đ
 - Bổ sung ignore cho biến thể .env (giữ template example/sample/template), credentials.json/config.private.json, môi trường/cache Python, build output, log, SQLite/DB và file OS/IDE cá nhân.
 - Chưa xóa file trên máy; đang chờ người dùng xác định chỉ bỏ khỏi Git hay xóa cả dữ liệu cục bộ.
 - Người dùng xác nhận chỉ bỏ khỏi Git, giữ trên máy. git ls-files -ci --exclude-standard không có kết quả: không có file tracked nào cần git rm --cached. Đã kiểm tra các đường dẫn secret/dependency/build/log/database được ignore. Giữ nguyên toàn bộ file cục bộ; không commit/push.
+
+
+### 2026-11-01 — Codex — Ghép PR #11 với develop
+- Xử lý conflict sprint2_contracts.py/client.ts/report.ts: giữ history_scope=all, feature schema file-python-s2-v2 và configuration_id=python-sprint2-v2 từ develop; giữ API /api/v1, endpoint function phân trang và UI trạng thái/warning từ nhánh fix. Đây là giữ semantics đã có ở develop, không tự xác nhận policy nghiên cứu thay nhóm.
+- Đồng bộ parser manifest và fixture/test với config mới. Public result dùng git-report-s2-v3 để phân biệt với report nhúng git-report-s2-v2; số schema không phải phiên bản endpoint, API vẫn là v1.
+- Hai nhánh cùng dùng extractor git-python-s2-2 cho hai thay đổi khác nhau: tăng bản kết hợp lên git-python-s2-3 để tránh tái sử dụng cache cũ. Báo cáo cũ cần scan lại khi đọc contract mới. Sinh lại JSON schemas từ model.
+- Giữ nguyên stash settings; chưa commit/push. Đang chạy kiểm thử bản ghép.
+- Cập nhật hướng dẫn request và policy API để không còn chỉ dẫn sai configuration_id/v1 prototype sau merge. Stash settings vẫn nguyên vẹn.
+- Kết quả bản ghép: npm --prefix extension test: 34 passed; pytest backend/tests -q -p no:cacheprovider: 106 passed, 1 skipped, 1 cảnh báo Starlette/httpx cũ (118.10s). Không còn conflict markers, git diff --check đạt. Stage các file resolve/liên quan; giữ merge chờ người dùng commit/push và giữ nguyên stash settings.

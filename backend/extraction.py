@@ -160,13 +160,13 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
         raise ExtractionError('HISTORY_LIMIT', 'Reachable history exceeds max_commits; increase the recorded limit or use a smaller repository.')
     by_sha = {c['commit']: c for c in commits}
     snapshot_time = by_sha[sha]['committed_at']
-    lower = snapshot_time - config.lookback_days * 86400
+    lower = min(c['committed_at'] for c in commits)
     mainline = reader.run('rev-list', '--first-parent', sha, '--').decode('ascii').splitlines()
     mainline_set = set(mainline)
     clock_skew = False
     for c in commits:
         c['on_first_parent'] = c['commit'] in mainline_set
-        c['in_window'] = lower <= c['committed_at'] <= snapshot_time
+        c['in_window'] = c['committed_at'] <= snapshot_time
         if c['committed_at'] > snapshot_time or any(
                 by_sha[p]['committed_at'] > c['committed_at'] for p in c['parents'] if p in by_sha):
             clock_skew = True
@@ -224,14 +224,13 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
                                         in_window=c['in_window']))
             if change['status'].startswith('T'):
                 item['history_reason'] = 'HISTORY_TYPE_CHANGE'
-            if c['in_window']:
-                item['touching_commits'] += 1
-                item['authors'].add(c['author_email'])
-                if change['added'] is None or change['deleted'] is None:
-                    item['history_reason'] = 'BINARY_DIFF'
-                else:
-                    item['added_lines'] += change['added']
-                    item['deleted_lines'] += change['deleted']
+            item['touching_commits'] += 1
+            item['authors'].add(c['author_email'])
+            if change['added'] is None or change['deleted'] is None:
+                item['history_reason'] = 'BINARY_DIFF'
+            else:
+                item['added_lines'] += change['added']
+                item['deleted_lines'] += change['deleted']
             if change['status'].startswith('A'):
                 updates.append((change['path'], None, target))  # stop at this incarnation's birth
             elif change['status'].startswith('R'):
@@ -269,7 +268,8 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
         if not history_reason:
             values.update(added_lines=item['added_lines'], deleted_lines=item['deleted_lines'],
                           churn=item['added_lines'] + item['deleted_lines'], touching_commits=item['touching_commits'],
-                          contributor_count=len(item['authors']), change_frequency=item['touching_commits'] / config.lookback_days,
+                          contributor_count=len(item['authors']),
+                          change_frequency=item['touching_commits'] / max((snapshot_time - min(item['times'])) / 86400, 1),
                           file_age_days=(snapshot_time - min(item['times'])) / 86400,
                           recency_days=(snapshot_time - max(item['times'])) / 86400)
         for name in FEATURE_NAMES[:9]:

@@ -1,12 +1,11 @@
 {
   "additionalProperties": false,
   "properties": {
-    "lookback_days": {
-      "default": 90,
-      "maximum": 36500,
-      "minimum": 1,
-      "title": "Lookback Days",
-      "type": "integer"
+    "history_scope": {
+      "const": "all",
+      "default": "all",
+      "title": "History Scope",
+      "type": "string"
     },
     "history_policy": {
       "const": "first-parent-rename50-v1",

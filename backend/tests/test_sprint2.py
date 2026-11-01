@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from backend.extraction import extract, dataset_rows, ExtractionError, GitReader, cache_identity
-from backend.sprint2_contracts import ExtractionConfig, ExtractionResult, feature_vector
+from backend.sprint2_contracts import ExtractionConfig, ExtractionResult, Sprint2File, feature_vector
 from backend.sprint2_api import create_app, repository_identity
 from backend.static_python import analyze_source
 from backend.storage import database_owner
@@ -37,19 +37,19 @@ def repo(tmp_path):
     return folder, git, commit
 
 
-def test_window_features_and_snapshot_source(repo):
+def test_full_history_features_and_snapshot_source(repo):
     folder, git, commit = repo
     first = commit('x = 1\n', '2026-01-01T00:00:00Z')
     git('config', 'user.email', 'b@example.test')
     commit('x = 2\n', '2026-01-10T00:00:00Z')
     git('config', 'user.email', 'a@example.test')
     sha = commit('x = 2\ndef f(flag):\n    if flag:\n        return 1\n    return 0\n', '2026-01-20T00:00:00Z')
-    config = ExtractionConfig(lookback_days=10)
+    config = ExtractionConfig()
     result = extract(folder, sha, config)
     file = result.files[0]
-    assert (file.added_lines, file.deleted_lines, file.churn) == (5, 1, 6)
-    assert file.loc == 5 and file.relative_churn == 1.2
-    assert file.touching_commits == 2 and file.change_frequency == .2
+    assert (file.added_lines, file.deleted_lines, file.churn) == (6, 1, 7)
+    assert file.loc == 5 and file.relative_churn == 1.4
+    assert file.touching_commits == 3 and file.change_frequency == 3 / 19
     assert file.contributor_count == 2 and file.file_age_days == 19 and file.recency_days == 0
     assert file.functions[0].raw_complexity == 2 and file.functions[0].start_line == 2
     assert file.function_count == 1 and file.missing_flags == {}
@@ -61,6 +61,31 @@ def test_window_features_and_snapshot_source(repo):
     assert extract(folder, sha, config) == result
     assert extract(folder, first).files[0].churn == 1
     assert ExtractionResult.model_validate_json(result.model_dump_json()) == result
+
+
+def test_changes_older_than_90_days_are_counted(repo):
+    folder, _, commit = repo
+    commit('x = 1\n', '2020-01-01T00:00:00Z')
+    sha = commit('x = 2\n', '2026-01-01T00:00:00Z')
+    result = extract(folder, sha)
+    file = result.files[0]
+    assert (file.added_lines, file.deleted_lines, file.churn, file.touching_commits) == (2, 1, 3, 2)
+    assert file.file_age_days is not None
+    assert file.file_age_days > 2000
+    assert file.change_frequency == 2 / file.file_age_days
+    assert all(change.in_window for change in file.changes)
+    assert result.feature_schema_version == 'file-python-s2-v2'
+    assert dataset_rows(result)[0]['features']['churn'] == 3
+
+
+def test_churn_rejects_missing_line_count_without_type_error():
+    values = dict(path='sample.py', blob_id='a' * 40, added_lines=None, deleted_lines=0,
+                  churn=1, relative_churn=1, touching_commits=1, change_frequency=1,
+                  contributor_count=1, file_age_days=0, recency_days=0, loc=1,
+                  function_count=0, max_complexity=None, function_analysis_status='completed',
+                  missing_flags={'added_lines': 'BINARY_DIFF', 'max_complexity': 'NO_FUNCTIONS'})
+    with pytest.raises(ValueError, match='churn must equal added_lines'):
+        Sprint2File.model_validate(values)
 
 
 def test_rename_lineage_stops_at_path_reuse(repo):
@@ -206,7 +231,7 @@ AUTH = {'Authorization': 'Bearer test-token'}
 
 def submit(client, folder, **changes):
     return client.post('/api/v2/scans', json=dict(repository_id=str(repository_identity(folder)), revision='HEAD',
-                                               model_id='git-metrics-only', configuration_id='python-sprint2-v1', **changes))
+                                               model_id='git-metrics-only', configuration_id='python-sprint2-v2', **changes))
 
 
 def test_persistent_api_restart_cache_and_functions(repo, tmp_path):
@@ -233,7 +258,7 @@ def test_persistent_api_restart_cache_and_functions(repo, tmp_path):
         new_report = client.get(dirty.json()['status_url'] + '/result').json()
         assert new_report['files'] == report['files']
         assert any(w['code'] == 'DIRTY_WORKING_TREE' for w in new_report['warnings'])
-    with TestClient(create_app(folder, 'test-token', db, ExtractionConfig(lookback_days=30)), headers=AUTH) as client:
+    with TestClient(create_app(folder, 'test-token', db, ExtractionConfig(max_commits=9999)), headers=AUTH) as client:
         assert submit(client, folder).status_code == 202
 
 

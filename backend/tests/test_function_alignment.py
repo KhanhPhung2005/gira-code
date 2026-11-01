@@ -15,7 +15,7 @@ from backend.function_pages import FunctionPageResponse, ResultManifest
 
 def scan(client, folder, **extra):
     response = client.post('/api/v1/scans', json=dict(repository_id=str(repository_identity(folder)),
-        revision='HEAD', model_id='git-metrics-only', configuration_id='python-sprint2-v1', **extra))
+        revision='HEAD', model_id='git-metrics-only', configuration_id='python-sprint2-v2', **extra))
     assert response.status_code == 202, response.text
     return response.json()['status_url']
 
@@ -30,7 +30,7 @@ def test_paging_manifest_auth_and_cursor(repo, tmp_path):
         url = scan(client, folder)
         assert url.startswith('/api/v1/')
         manifest = client.get(url + '/result').json()
-        assert manifest['result_schema_version'] == 'git-report-s2-v2'
+        assert manifest['result_schema_version'] == 'git-report-s2-v3'
         assert 'commits' not in manifest and 'functions' not in manifest['files'][0]
         assert 'changes' not in manifest['files'][0]
         page = client.get(url + '/functions').json()
