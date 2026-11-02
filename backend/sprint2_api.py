@@ -1,19 +1,20 @@
-"""Run the persistent Sprint 2 service alongside the legacy v1 routes."""
+"""Persistent Sprint 2 v1 service with transitional v2 compatibility routes."""
 import argparse
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import os
 from pathlib import Path
-from uuid import uuid4, uuid5, NAMESPACE_URL
+from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, Query, Request
+from backend.function_pages import function_page, public_result
 from fastapi.responses import JSONResponse
 
 from backend.api import create_app as create_legacy_app
-from backend.api_contracts import FunctionPage, ScanAccepted, ScanReused, ScanStatus
+from backend.api_contracts import ReportWarning, ScanAccepted, ScanReused, ScanStatus
 from backend.extraction import (GitReader, ExtractionError, extract, canonical_hash,
                                 runtime_metadata, cache_identity, warning)
-from backend.sprint2_contracts import ExtractionConfig, FEATURE_SCHEMA, Sprint2Request, Sprint2Report
+from backend.sprint2_contracts import ExtractionConfig, EXTRACTOR_VERSION, FEATURE_SCHEMA, Sprint2Request, Sprint2Report
 from backend.storage import ScanStore, database_owner, outside_repository
 
 
@@ -33,6 +34,8 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
     database = outside_repository(database or default_database(repository), repository)
     store = ScanStore(database)
     app = create_legacy_app(repository, token, repository_id=repository_id)
+    # Reuse authentication/error handlers, not the RAM-backed Sprint 1 routes.
+    app.router.routes = [route for route in app.router.routes if not getattr(route, 'path', '').startswith('/api/v1/')]
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -69,10 +72,12 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
                               'workspace_differs': any(w['code'] == 'WORKSPACE_REVISION_DIFFERS' for w in warnings)})
         return sha, warnings, key
 
+    @app.get('/api/v1/health')
     @app.get('/api/v2/health')
-    def health():
-        return dict(status='ready', api_version='v2', engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA)
+    def health(request: Request):
+        return dict(status='ready', api_version=request.url.path.split('/')[2], engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA)
 
+    @app.get('/api/v1/repository')
     @app.get('/api/v2/repository')
     def info():
         try:
@@ -105,8 +110,10 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
                           error=dict(code=code, message=message, request_id=None, retryable=True, details={}))
             store.update(scan_id, status)
 
+    @app.post('/api/v1/scans')
     @app.post('/api/v2/scans')
-    def submit(body: Sprint2Request, background: BackgroundTasks):
+    def submit(body: Sprint2Request, background: BackgroundTasks, request: Request):
+        prefix = '/api/' + request.url.path.split('/')[2]
         if body.repository_id != repository_id:
             return fail('REPOSITORY_MISMATCH', 'This service only scans its bound repository.')
         try:
@@ -114,60 +121,64 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
             if body.reuse_completed:
                 previous = store.reusable(repository_id, key, warnings)
                 if previous:
-                    return ScanReused(scan_id=previous, status='completed', reused=True, full_commit_hash=sha,
-                                      status_url=f'/api/v2/scans/{previous}', result_url=f'/api/v2/scans/{previous}/result')
+                    return ScanReused(scan_id=UUID(previous), status='completed', reused=True, full_commit_hash=sha,
+                                      status_url=f'{prefix}/scans/{previous}', result_url=f'{prefix}/scans/{previous}/result')
             scan_id = uuid4()
-            status = ScanStatus(scan_id=scan_id, status='accepted', processed_files=0, warnings=warnings).model_dump(mode='json')
+            status = ScanStatus(scan_id=scan_id, status='accepted', processed_files=0,
+                                warnings=[ReportWarning.model_validate(item) for item in warnings]).model_dump(mode='json')
             store.reserve(scan_id, repository_id, sha, FEATURE_SCHEMA, canonical_hash(config.model_dump(mode='json')),
                           key, body.model_dump(mode='json'), config.model_dump(mode='json'), status)
             background.add_task(work, scan_id, sha, body, warnings)
             accepted = ScanAccepted(scan_id=scan_id, status='accepted', reused=False, full_commit_hash=sha,
-                                    status_url=f'/api/v2/scans/{scan_id}')
+                                    status_url=f'{prefix}/scans/{scan_id}')
             return JSONResponse(status_code=202, content=accepted.model_dump(mode='json'))
         except ExtractionError as exc:
             return fail(exc.code, str(exc), 409 if exc.code == 'SCAN_BUSY' else 422)
 
+    @app.get('/api/v1/scans/{scan_id}')
     @app.get('/api/v2/scans/{scan_id}')
     def status(scan_id: str):
         row = store.get(scan_id, repository_id)
         return row['status'] if row else fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
 
+    @app.get('/api/v1/scans/{scan_id}/result')
     @app.get('/api/v2/scans/{scan_id}/result')
-    def result(scan_id: str):
+    def result(scan_id: str, request: Request):
         row = store.get(scan_id, repository_id)
         if row is None:
             return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
         if row['status']['status'] != 'completed':
             return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
+        if request.url.path.startswith('/api/v1/'):
+            if row['result']['extractor_version'] != EXTRACTOR_VERSION:
+                return fail('RESCAN_REQUIRED', 'Run a new scan to use the current function analysis contract.', 409)
+            return public_result(row['result'])
         return row['result']
 
+    @app.get('/api/v1/scans/{scan_id}/functions')
     @app.get('/api/v2/scans/{scan_id}/functions')
-    def functions(scan_id: str):
+    def functions(scan_id: str, limit: int = Query(default=100, ge=1, le=500),
+                  cursor: str | None = Query(default=None, min_length=1, max_length=1024)):
         row = store.get(scan_id, repository_id)
         if row is None:
             return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
         if row['status']['status'] != 'completed':
             return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
-        report = row['result']
-        files = report['files']
-        parsed = sum(f['function_analysis_status'] == 'completed' for f in files)
-        skipped = sum(f['function_analysis_status'] == 'skipped' for f in files)
-        failed = len(files) - parsed - skipped
-        items = [function for f in files for function in f['functions']]
-        page = dict(scan_id=scan_id, full_commit_hash=report['full_commit_hash'],
-                    function_analysis_status='completed' if parsed == len(files) else 'partial' if parsed else 'failed',
-                    attempted_files=len(files), parsed_files=parsed, syntax_error_files=failed, skipped_files=skipped,
-                    total_functions=len(items), items=items, next_cursor=None, warnings=report['warnings'])
-        # Strict shared model accepts UUID values through its JSON boundary.
-        import json
-        return FunctionPage.model_validate_json(json.dumps(page)).model_dump(mode='json')
+        if row['result']['extractor_version'] != EXTRACTOR_VERSION:
+            return fail('RESCAN_REQUIRED', 'Run a new scan to use the current function analysis contract.', 409)
+        try:
+            return function_page(row['result'], limit, cursor, token)
+        except ValueError as exc:
+            if str(exc) != 'INVALID_CURSOR':
+                raise
+            return fail('INVALID_CURSOR', 'Cursor is invalid or belongs to another report.', 422)
 
     return app
 
 
 def main():
     import uvicorn
-    parser = argparse.ArgumentParser(description='GIRA Sprint 2 service (v2 plus legacy v1)')
+    parser = argparse.ArgumentParser(description='GIRA Sprint 2 service (v1 plus transitional v2 compatibility)')
     parser.add_argument('--repository', type=Path, required=True)
     parser.add_argument('--database', type=Path)
     parser.add_argument('--config', type=Path)

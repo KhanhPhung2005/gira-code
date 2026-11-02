@@ -191,3 +191,18 @@ Rename được nối lịch sử bằng -M50%; không cộng lại toàn bộ n
 `root_path` là đường dẫn Git root tuyệt đối đã resolve trên máy chạy backend (giá trị ví dụ ở trên chỉ minh họa). `warnings` dùng cấu trúc ReportWarning hiện có; dirty working tree trả DIRTY_WORKING_TREE. Repo không Git hoặc không truy cập được trả 422/WORKSPACE_NOT_GIT; token sai trả 401/TOKEN_INVALID. Endpoint không kiểm revision; revision được xác nhận ở POST /scans như trước.
 
 Extension so sánh root này với workspace local trước khi gửi repository_id vào ScanRequest. Không gửi đường dẫn workspace để yêu cầu backend chuyển repo. Backend hiện chỉ phục vụ repository được truyền khi startup. Endpoint là bổ sung cho Sprint 2; không đổi schema/fixtures của các response Sprint 1.
+
+
+## Function API — quyết định đã chốt ngày 26/10/2026
+
+Người dùng đã xác nhận các quy tắc sau. Đây là quyết định contract để triển khai, không phải xác nhận endpoint đã hoạt động.
+
+- Endpoint riêng: `GET /api/v1/scans/{scan_id}/functions`; không nhúng toàn bộ danh sách function vào kết quả scan.
+- Phân trang: mặc định `limit=100`, tối đa `limit=500`.
+- Vị trí: `start_line` và `end_line` là số dòng 1-based, inclusive.
+- Function có: `file_path`, `qualified_name`, `definition_index`, `raw_complexity`, `priority_percentile`, `eligibility`, `reason`, `function_policy_version`, `evidence`, cùng các trường vị trí dòng nêu trên.
+- Phân tích thành công nhưng không có function: trả danh sách rỗng hợp lệ.
+- Lỗi cú pháp một phần: trả warning, không đánh đồng với kết quả không có function.
+- Không gán complexity hoặc percentile bằng 0 khi chưa có dữ liệu. Giá trị 0 thực sự của percentile, nếu được policy cho phép và tính ra, khác với giá trị giả thay cho thiếu dữ liệu.
+
+Các chi tiết chưa được chốt trong xác nhận này: response envelope/cursor và thứ tự phân trang; enum eligibility và reason codes; quy tắc definition_index; cấu trúc evidence; cách tính complexity/percentile và version policy; metadata coverage và ảnh hưởng của lỗi toàn bộ đến trạng thái scan; schema version cụ thể. Các đề xuất tương ứng trong review vẫn cần được định nghĩa rõ khi triển khai, không coi là đã được xác nhận toàn bộ.

@@ -1,16 +1,18 @@
+> Cập nhật 30/10/2026: extension mặc định dùng API v1 của `backend.sprint2_api`. Sau `/result`, extension tải `/functions?limit=100` và các trang `next_cursor` trong extension host. Chạy `python -m backend.sprint2_api --repository <git-root>` với `GIRA_SESSION_TOKEN`. `gira.apiVersion=v2` chỉ dành cho tương thích cũ. Các hướng dẫn prototype phía dưới chỉ áp dụng khi chủ động chạy `backend.api`; client nhận diện prototype qua health.
+
 # GIRA
 
 Git-based code risk analysis for Python repositories.
 
 ## Sprint 2 — phần Backend/Git của Nhật
 
-Đã có extractor Git/Python, schema dùng chung, API v2 và SQLite. Hướng dẫn đầy đủ:
+Đã có extractor Git/Python, schema dùng chung, API v1 phân trang function và SQLite (v2 giữ tương thích). Hướng dẫn đầy đủ:
 [chạy, demo, nghiệm thu và đưa vào develop](docs/SPRINT2_NHAT_GUIDE_VI.md).
 Xem [policy/định nghĩa metrics](docs/SPRINT2_POLICIES.md) và
 [bằng chứng kiểm thử](docs/SPRINT2_EVIDENCE.md).
 
 Chạy service mới bằng `python -m backend.sprint2_api --repository <git-root>`
-sau khi đặt `GIRA_SESSION_TOKEN`. Extension mặc định `gira.apiVersion = v2`.
+sau khi đặt `GIRA_SESSION_TOKEN`. Extension mặc định `gira.apiVersion = v1`.
 `backend.api` và hướng dẫn prototype bên dưới vẫn dành cho v1; chọn `gira.apiVersion = v1`
 nếu muốn dùng prototype cũ. Sprint 2 chưa huấn luyện model hoặc tạo điểm ML.
 

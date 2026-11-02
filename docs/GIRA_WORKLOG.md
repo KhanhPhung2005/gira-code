@@ -957,3 +957,60 @@ Một phiên dài có thể có nhiều bản ghi theo mốc thay đổi. Khi đ
 - Skip duy nhất: backend/tests/test_scan_history.py:176, symlink cần quyền Windows. Warning duy nhất: StarletteDeprecationWarning của HTTPX TestClient adapter; chưa đổi dependency.
 - git diff --check đạt (cảnh báo CRLF/LF không phải lỗi); launch.json có preLaunchTask khớp label trong tasks.json.
 - Không phát hiện test thất bại hoặc lỗi build trong phạm vi chạy lại. Không sửa logic code, không commit/push. UI trong Extension Development Host chưa được kiểm tra trực quan ở lượt này.lệnh
+
+### 2026-10-26 — Người dùng/Codex — Chốt hướng function API
+- Người dùng chốt GET /api/v1/scans/{scan_id}/functions riêng, phân trang mặc định 100/tối đa 500, dòng 1-based inclusive.
+- Chốt các trường function: file_path, qualified_name, definition_index, raw_complexity, priority_percentile, eligibility, reason, function_policy_version, evidence; vị trí dùng start_line/end_line.
+- Chốt empty list khi phân tích thành công không có function, warning khi lỗi cú pháp một phần, không điền complexity/percentile bằng 0 thay cho dữ liệu chưa có.
+- Đã ghi vào docs/API_CONTRACT_EXAMPLES.md; các chi tiết envelope/cursor, enum, evidence và policy chưa xác nhận được liệt kê riêng. Lượt này chỉ cập nhật quyết định tài liệu, không triển khai endpoint, không chạy test code hoặc đánh dấu tính năng Done.
+
+### 2026-10-29 — Codex — Tài liệu các quyết định Nhật/Phụng/Dương cần chốt
+- Theo yêu cầu người dùng, tạo docs/GIRA_TEAM_DECISIONS_NHAT_PHUNG_DUONG.md trực tiếp trong repo trên Máy tính, hiện ở develop.
+- Tài liệu phân biệt quyết định function API đã chốt ngày 26/10 với các mục còn mở; liệt kê trách nhiệm Nhật–Phụng về dữ liệu/nhãn/thời gian và Nhật–Dương về contract/hiển thị.
+- Ghi ba chi tiết cần xác nhận: definition_index, evidence, trạng thái toàn bộ file lỗi cú pháp; thêm mẫu ghi quyết định và checklist nghiệm thu. Nhận xét nhánh Nhật được gắn commit b68199e, không gán sang develop.
+- Chỉ thêm tài liệu và append nhật ký, không sửa code hoặc quyết định thay nhóm; không chạy test code, không commit/push.
+
+### 2026-10-29 — Codex — Xuất phương án đề xuất thống nhất nhóm
+- Theo yêu cầu, tạo docs/GIRA_TEAM_ALIGNMENT_PROPOSAL_2026-10-29.md trực tiếp trong repo trên Máy tính.
+- Tổng hợp phương án cụ thể cho windows/cutoff/nhãn, metric/missing, API v1/v2 và phân trang, definition_index, evidence và trạng thái lỗi cú pháp; phân biệt đề xuất với quyết định đã chốt.
+- Chỉ thêm tài liệu và ghi nhật ký; không sửa code, không tự chốt thay nhóm, không commit/push.
+
+
+### 2026-10-30 — Codex — Đồng bộ backend Sprint 2 theo yêu cầu
+- Chỉ sửa backend và tài liệu nhật ký; không sửa extension/frontend. API v1 của backend.sprint2_api dùng engine Sprint 2 và SQLite; loại route prototype RAM khỏi ứng dụng này. backend.api riêng vẫn giữ prototype.
+- v1 /result trả manifest git-report-s2-v2, không nhúng functions/changes/commits; dữ liệu đầy đủ vẫn lưu nội bộ. Giữ v2 tương thích định dạng result cũ để FE hiện tại tiếp tục chạy.
+- /functions phân trang mặc định 100, tối đa 500; thứ tự ổn định, cursor ký HMAC gắn scan và nội dung báo cáo, sai cursor trả 422.
+- Phân biệt empty thành công, partial, failed, not_run/NO_PYTHON_FILES/ALL_FILES_SKIPPED. attempted_files chỉ gồm file thực sự thử phân tích; failed_files gồm mọi lỗi phân tích, syntax_error_files chỉ lỗi cú pháp.
+- Tách recursion/value errors khỏi syntax error, bổ sung next_action theo warning, kiểm tra identity/evidence ở public function page. Bump extractor git-python-s2-2 để tránh tái sử dụng kết quả cũ có phân loại lỗi khác.
+- Mục 4–5 chỉ hỗ trợ bằng metadata BE; FE cần chuyển sang v1, đọc endpoint function và hiển thị trạng thái ở đợt sau. Kiểm thử đang thực hiện, chưa đánh dấu Done.
+- Bổ sung schema public ResultManifest-v1/FunctionPageResponse-v1, kiểm tra response trước khi trả; thêm regression tests phân trang, restart/cursor, auth, empty/partial/failed/skipped/not_run, recursion, evidence và schema snapshots.
+- Báo cáo SQLite từ extractor cũ vẫn đọc được qua v2 /result; contract mới trả 409 RESCAN_REQUIRED cho báo cáo cũ để không diễn giải nhầm lỗi recursion cũ thành syntax. Scan mới tự dùng extractor/cache identity mới. Thêm regression test cho trường hợp này.
+- Contract chuẩn: chạy python -m backend.sprint2_api --repository <git-root>; request v1 vẫn dùng configuration_id=python-sprint2-v1. Schema public: backend/schemas/ResultManifest-v1.schema.json và FunctionPageResponse-v1.schema.json. Cursor hết hiệu lực khi đổi session token; FE tải lại trang đầu.
+- Kết quả kiểm chứng cuối: 103 passed, 1 skipped (test symlink Windows), 1 cảnh báo deprecation Starlette/httpx có sẵn; chạy toàn bộ backend/tests. Có 9 test case mới cho contract tích hợp.
+- Lần chạy đầu lỗi integration do extension/out/client.js còn bản Sprint 1; đã chạy npm --prefix extension run compile từ source hiện có (không sửa source extension/frontend), sau đó toàn bộ test pass, kể cả TypeScript -> service v2 thật và restart SQLite.
+- git diff --check đạt; không có diff trong extension/ hoặc frontend/. docs/API_CONTRACT_EXAMPLES.md đã có thay đổi trước phiên này, không chỉnh thêm. Không commit/push.
+
+### 2026-10-30 — Codex — Chuyển extension sang function API v1
+- Theo yêu cầu, đổi default extension và workspace sang v1 của backend.sprint2_api; nhận diện engine qua health để không nhầm prototype Sprint 1. Giữ chế độ v2 tương thích và stub.
+- Client đọc manifest git-report-s2-v2, tải các trang /functions?limit=100 bằng cursor trong extension host, kiểm tra scan/SHA, coverage, identity, evidence, số lượng và cursor lặp; hỗ trợ timeout/cancel cả khi tải function. Không đọc URL từ response để gửi token.
+- Báo cáo hiển thị completed/empty/partial/failed/not_run, coverage, warning theo file và next_action; không đổi null thành 0. Chỉ công bố báo cáo mới khi tải đủ, lỗi giữ báo cáo cũ có nhãn.
+- Cập nhật README; React frontend độc lập không thuộc thay đổi chuyển extension này. Đang bổ sung kiểm thử.
+- Thêm HTTP client tests cho 103 function/2 trang, cursor encode/lặp, duplicate identity, thiếu trang, sai SHA, lỗi API, timeout/cancel và kiểm tra evidence; test render các trạng thái. Mở rộng test TypeScript -> Uvicorn -> SQLite thực cho cả v1/v2 và restart. Không báo hoàn tất UI trước khi tải xong function.
+- Sửa lỗi cú pháp dấu ngoặc phát hiện khi bổ sung validator warning; chạy lại compile và tests trước khi nghiệm thu.
+- Kiểm chứng cuối: npm --prefix extension test đạt 34/34 (compile TypeScript thành công); pytest backend/tests/test_sprint2_integration.py backend/tests/test_extension_service.py đạt 6/6, có một cảnh báo Starlette/httpx cũ. Bao gồm client TypeScript gọi service thật v1/v2, SQLite restart và prototype cũ.
+- Workspace .vscode/settings.json đặt gira.apiVersion=v1; thư mục frontend React không thay đổi. Extension v1 sử dụng functions ở cấp báo cáo nội bộ sau khi tải trang, không lấy files[].functions từ manifest. Chưa kiểm thử trực quan Extension Development Host; không commit/push.
+
+### 2026-10-30 — Codex — Dọn quy tắc Git ignore
+- Kiểm tra file Git đang theo dõi; giữ source, tests, fixtures backend, lockfiles và cấu hình .vscode dùng chung.
+- Bổ sung ignore cho biến thể .env (giữ template example/sample/template), credentials.json/config.private.json, môi trường/cache Python, build output, log, SQLite/DB và file OS/IDE cá nhân.
+- Chưa xóa file trên máy; đang chờ người dùng xác định chỉ bỏ khỏi Git hay xóa cả dữ liệu cục bộ.
+- Người dùng xác nhận chỉ bỏ khỏi Git, giữ trên máy. git ls-files -ci --exclude-standard không có kết quả: không có file tracked nào cần git rm --cached. Đã kiểm tra các đường dẫn secret/dependency/build/log/database được ignore. Giữ nguyên toàn bộ file cục bộ; không commit/push.
+
+
+### 2026-11-01 — Codex — Ghép PR #11 với develop
+- Xử lý conflict sprint2_contracts.py/client.ts/report.ts: giữ history_scope=all, feature schema file-python-s2-v2 và configuration_id=python-sprint2-v2 từ develop; giữ API /api/v1, endpoint function phân trang và UI trạng thái/warning từ nhánh fix. Đây là giữ semantics đã có ở develop, không tự xác nhận policy nghiên cứu thay nhóm.
+- Đồng bộ parser manifest và fixture/test với config mới. Public result dùng git-report-s2-v3 để phân biệt với report nhúng git-report-s2-v2; số schema không phải phiên bản endpoint, API vẫn là v1.
+- Hai nhánh cùng dùng extractor git-python-s2-2 cho hai thay đổi khác nhau: tăng bản kết hợp lên git-python-s2-3 để tránh tái sử dụng cache cũ. Báo cáo cũ cần scan lại khi đọc contract mới. Sinh lại JSON schemas từ model.
+- Giữ nguyên stash settings; chưa commit/push. Đang chạy kiểm thử bản ghép.
+- Cập nhật hướng dẫn request và policy API để không còn chỉ dẫn sai configuration_id/v1 prototype sau merge. Stash settings vẫn nguyên vẹn.
+- Kết quả bản ghép: npm --prefix extension test: 34 passed; pytest backend/tests -q -p no:cacheprovider: 106 passed, 1 skipped, 1 cảnh báo Starlette/httpx cũ (118.10s). Không còn conflict markers, git diff --check đạt. Stage các file resolve/liên quan; giữ merge chờ người dùng commit/push và giữ nguyên stash settings.

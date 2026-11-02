@@ -42,8 +42,11 @@ def analyze_source(raw: bytes, path: str, sha: str) -> dict:
     loc = len(source.splitlines())
     try:
         tree = ast.parse(source, filename=path)
-    except (SyntaxError, ValueError, RecursionError):
+    except SyntaxError:
         return {'loc': loc, 'functions': [], 'reason': 'FUNCTION_PARSE_ERROR', 'status': 'failed'}
+    except (ValueError, RecursionError) as exc:
+        reason = 'SOURCE_RECURSION_LIMIT' if isinstance(exc, RecursionError) else 'SOURCE_PARSE_FAILURE'
+        return {'loc': loc, 'functions': [], 'reason': reason, 'status': 'failed'}
     functions = []
     occurrences = Counter()
 
@@ -76,6 +79,6 @@ def analyze_source(raw: bytes, path: str, sha: str) -> dict:
     try:
         walk(tree, ())
     except RecursionError:
-        return {'loc': loc, 'functions': [], 'reason': 'FUNCTION_PARSE_ERROR', 'status': 'failed'}
+        return {'loc': loc, 'functions': [], 'reason': 'SOURCE_RECURSION_LIMIT', 'status': 'failed'}
     functions.sort(key=lambda f: (f['start_line'], f['qualified_name'], f['definition_index']))
     return {'loc': loc, 'functions': functions, 'reason': None, 'status': 'completed'}
