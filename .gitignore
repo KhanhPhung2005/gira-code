@@ -52,3 +52,4 @@ npm-debug.log*
 Thumbs.db
 Desktop.ini
 .idea/
+/graphify-out/

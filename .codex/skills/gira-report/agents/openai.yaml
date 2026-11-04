@@ -1,0 +1,4 @@
+interface:
+  display_name: "GIRA: Báo cáo"
+  short_description: "Tổng hợp thay đổi, test và phần còn thiếu"
+  default_prompt: "Use $gira-report to summarize the GIRA work just completed with exact test evidence."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "GIRA: Rà code"
+  short_description: "Kiểm logic, bảo mật, hiệu năng và hợp đồng"
+  default_prompt: "Use $gira-code-review to audit the current GIRA changes with file and line evidence."

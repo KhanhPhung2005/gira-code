@@ -1,0 +1,4 @@
+interface:
+  display_name: "GIRA: Làm trọn giai đoạn"
+  short_description: "Đọc thiết kế, code, kiểm thử và báo cáo một sprint"
+  default_prompt: "Use $gira-stage to complete Sprint 4 of GIRA and report verified progress."

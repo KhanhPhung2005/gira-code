@@ -1,0 +1,4 @@
+interface:
+  display_name: "GIRA: Kiểm dữ liệu ML"
+  short_description: "Rà nhãn, bằng chứng, leakage và điều kiện train"
+  default_prompt: "Use $gira-data-gate to audit my GIRA training labels and tell me what remains before training."
