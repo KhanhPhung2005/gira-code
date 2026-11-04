@@ -27,9 +27,17 @@ def canonical_hash(value) -> str:
 
 
 def warning(code, message, path=None):
+    actions = {
+        'FUNCTION_PARSE_ERROR': 'Correct Python syntax at this snapshot or select another revision.',
+        'SOURCE_RECURSION_LIMIT': 'Reduce source nesting or inspect the parser resource limit.',
+        'SOURCE_PARSE_FAILURE': 'Inspect source validity and the recorded Python runtime.',
+        'SOURCE_ENCODING': 'Check the source encoding declaration and bytes.',
+        'BLOB_TOO_LARGE': 'Review max_blob_bytes or exclude this source explicitly.',
+        'BINARY_SOURCE': 'Choose a text Python source file.',
+    }
     return dict(code=code, severity='warning', scope='file' if path else 'report',
                 message=message, file_path=path, function_key=None,
-                next_action='Review the recorded extraction policy and data coverage.')
+                next_action=actions.get(code, 'Review the recorded extraction policy and data coverage.'))
 
 
 class GitReader:

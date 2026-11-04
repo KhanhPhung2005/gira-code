@@ -2,7 +2,23 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export type Scenario = 'success' | 'empty' | 'failure';
+export interface FunctionAnalysis {
+  function_analysis_status: 'not_run' | 'completed' | 'partial' | 'failed';
+  reason: string | null;
+  attempted_files: number; parsed_files: number; failed_files: number;
+  syntax_error_files: number; skipped_files: number; total_functions: number;
+}
+export interface FunctionResult {
+  file_path: string; qualified_name: string; definition_index: number;
+  start_line: number; end_line: number; raw_complexity: number | null;
+  priority_percentile: number | null; eligibility: 'eligible' | 'ineligible'; reason: string | null;
+  function_policy_version: string;
+  evidence: Array<{name: string; value: number; unit: string; definition_version: string;
+    source_kind: string; source_revision: string; window: null}>;
+}
 export interface ScanResult {
+  function_analysis?: FunctionAnalysis;
+  functions?: FunctionResult[];
   feature_schema_version?: string;
   configuration?: { history_scope: 'all'; history_policy: string; function_policy: string };
   scan_id: string;
@@ -22,9 +38,11 @@ export interface ScanResult {
     recency_days?: number | null;
     missing_flags?: Record<string, string>;
     risk_score: number | null;
-    functions: Array<{ qualified_name: string; start_line: number; end_line: number; raw_complexity: number | null }> | null;
+    function_count?: number | null;
+    function_analysis_status?: string;
+    functions?: Array<{ qualified_name: string; start_line: number; end_line: number; raw_complexity: number | null }> | null;
   }>;
-  warnings: Array<{ message: string }>;
+  warnings: Array<{ message: string; code?: string; file_path?: string | null; next_action?: string | null }>;
 }
 export interface ScanStatus {
   scan_id: string;

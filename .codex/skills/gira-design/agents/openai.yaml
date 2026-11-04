@@ -1,0 +1,4 @@
+interface:
+  display_name: "GIRA: Đọc thiết kế"
+  short_description: "Đối chiếu phân tích, kiến trúc và roadmap trước code"
+  default_prompt: "Use $gira-design to map the next GIRA task to the approved design and current code."
