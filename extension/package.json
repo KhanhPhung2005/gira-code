@@ -1,19 +1,26 @@
 {
   "name": "gira",
-  "displayName": "GIRA",
-  "description": "Git history extraction with local service integration",
-  "version": "0.1.0",
+  "displayName": "GIRA — Defect Intelligence",
+  "description": "Git and Python analysis with a local backend and VS Code dashboard",
+  "version": "0.2.4",
   "private": true,
   "publisher": "gira-c1se74",
   "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
+  "categories": ["Linters", "Other"],
   "main": "./out/extension.js",
   "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": false },
   "contributes": {
     "commands": [
       { "command": "gira.scan", "title": "Scan", "category": "GIRA" },
+      { "command": "gira.showReport", "title": "Mở Bảng Điều Khiển", "category": "GIRA" },
       { "command": "gira.setSessionToken", "title": "Set Session Token", "category": "GIRA" }
     ],
+    "viewsContainers": { "activitybar": [
+      { "id": "gira-activity-bar", "title": "GIRA Defect Intelligence", "icon": "media/icon.svg" }
+    ] },
+    "views": { "gira-activity-bar": [
+      { "type": "webview", "id": "gira.sidebarView", "name": "GIRA Inspector" }
+    ] },
     "configuration": {
       "title": "GIRA",
       "properties": {

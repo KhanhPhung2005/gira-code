@@ -60,11 +60,11 @@ Với cấu hình mặc định 90 ngày, sample.py phải có:
 |---|---|
 | added_lines / deleted_lines / churn | 6 / 1 / 7 |
 | touching_commits / contributor_count | 4 / 2 |
-| loc / relative_churn | 5 / 1.4 |
+| loc / executable_loc / relative_churn | 5 / 5 / 1.2 |
 | file_age_days / recency_days | 19 / 0 |
 | qualified_name / source range / complexity | f / dòng 2–5 / 2 |
 
-Giải thích: tạo file +1 dòng; sửa một dòng +1/-1; rename không thêm churn nhưng tính một touch; thêm hàm +4 dòng. Tổng churn=6+1=7. Function f có một if nên complexity=1+1=2. Không có điểm ML ở Sprint 2.
+Giải thích: tạo file +1 dòng; sửa một dòng +1/-1; rename không thêm churn nhưng tính một touch; thêm hàm +4 dòng. Tổng churn=6+1=7. `relative_churn` là M1 thích ứng ở mức file: 6 dòng phía thêm / 5 executable LOC = 1.2. Function f có một if nên complexity=1+1=2. Không có điểm ML ở Sprint 2.
 
 training-features.json là đầu vào feature gửi Phụng, dùng cùng extractor với API. Nó chưa có nhãn bug; Phụng bổ sung nhãn từ pipeline đã audit.
 
@@ -92,7 +92,7 @@ Lệnh Set-Clipboard giúp dán token vào hộp mật khẩu của extension. D
 
 SQLite mặc định nằm trong %LOCALAPPDATA%\GIRA\sprint2. Có thể chọn đường dẫn ngoài repo bằng --database. Mỗi database chỉ cho một tiến trình service sở hữu. Dừng bằng Ctrl+C trước khi chạy service khác trên cùng cổng/database.
 
-Feature schema `file-python-s2-v2` dùng toàn bộ lịch sử first-parent đáng tin cậy trước/tại commit đã chọn (`history_scope=all`); không còn `lookback_days`. Cửa sổ 90 ngày sau commit chỉ dành cho nhãn nghiên cứu, chưa được extractor tính. Report ghi nguyên cấu hình/hash; thay cấu hình sẽ không reuse kết quả cũ. Không sửa version policy để giả rằng thuật toán đã thay đổi.
+Feature schema `file-python-s2-v3` dùng toàn bộ lịch sử first-parent đáng tin cậy trước/tại commit đã chọn (`history_scope=all`); không còn `lookback_days`. `relative_churn` là M1 thích ứng ở mức file: `added_lines / executable_loc`; nếu executable LOC bằng 0 thì tỷ lệ thiếu với reason `ZERO_EXECUTABLE_LOC`. Đây không phải M1 chính xác cấp binary trong bài báo. Cửa sổ 90 ngày sau commit chỉ dành cho nhãn nghiên cứu, chưa được extractor tính. Report ghi nguyên cấu hình/hash; thay cấu hình sẽ không reuse kết quả cũ.
 
 ## 6. Chạy extension thật trong VS Code
 

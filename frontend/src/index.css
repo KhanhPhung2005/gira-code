@@ -200,3 +200,12 @@ code, pre, .font-mono {
 .gira-table tr:hover td {
   background: rgba(23, 34, 49, 0.6);
 }
+
+.inspector-shell .gira-card {
+  background: #15171b;
+  border-color: #2c323a;
+  border-radius: 0;
+  padding: 1rem;
+}
+.inspector-shell .gira-table th { background: #101216; border-bottom-color: #343b45; }
+.inspector-shell .gira-table td { border-bottom-color: #272d35; }

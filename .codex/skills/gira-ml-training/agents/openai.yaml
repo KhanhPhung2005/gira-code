@@ -1,0 +1,4 @@
+interface:
+  display_name: "GIRA: Training ML"
+  short_description: "Kiểm dữ liệu, train pilot và đánh giá ML GIRA"
+  default_prompt: "Use $gira-ml-training to check GIRA training readiness, then train and evaluate the model when the evidence allows it."

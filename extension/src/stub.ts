@@ -32,6 +32,7 @@ export interface ScanResult {
     touching_commits: number | null;
     contributor_count: number | null;
     loc?: number | null;
+    executable_loc?: number | null;
     relative_churn?: number | null;
     change_frequency?: number | null;
     file_age_days?: number | null;

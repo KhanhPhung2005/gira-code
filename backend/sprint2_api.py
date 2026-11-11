@@ -2,8 +2,10 @@
 import argparse
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import io
 import os
 from pathlib import Path
+import tokenize
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
 from fastapi import BackgroundTasks, Query, Request
@@ -27,12 +29,18 @@ def default_database(repository):
     return base / 'GIRA' / 'sprint2' / f'{repository_identity(repository)}.sqlite3'
 
 
-def create_app(repository: Path, token: str, database: Path | None = None, config: ExtractionConfig | None = None):
+def create_app(repository: Path, token: str, database: Path | None = None,
+               config: ExtractionConfig | None = None, pilot_model: Path | None = None):
     repository = Path(repository).resolve()
     config = config or ExtractionConfig()
     repository_id = repository_identity(repository)
     database = outside_repository(database or default_database(repository), repository)
     store = ScanStore(database)
+    if pilot_model is not None:
+        from backend.ml.predict_pilot import PilotScorer
+        pilot_scorer = PilotScorer(pilot_model)
+    else:
+        pilot_scorer = None
     app = create_legacy_app(repository, token, repository_id=repository_id)
     # Reuse authentication/error handlers, not the RAM-backed Sprint 1 routes.
     app.router.routes = [route for route in app.router.routes if not getattr(route, 'path', '').startswith('/api/v1/')]
@@ -75,14 +83,19 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
     @app.get('/api/v1/health')
     @app.get('/api/v2/health')
     def health(request: Request):
-        return dict(status='ready', api_version=request.url.path.split('/')[2], engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA)
+        return dict(status='ready', api_version=request.url.path.split('/')[2], engine_mode='git-python-sprint2',
+                    feature_schema_version=FEATURE_SCHEMA, pilot_model_enabled=pilot_scorer is not None)
 
     @app.get('/api/v1/repository')
     @app.get('/api/v2/repository')
     def info():
         try:
             sha, warnings, _ = context('HEAD')
+            reader = GitReader(repository, config)
+            branch = reader.run('rev-parse', '--abbrev-ref', 'HEAD').decode('utf-8', 'replace').strip()
+            shallow = reader.run('rev-parse', '--is-shallow-repository').strip() == b'true'
             return dict(repository_id=str(repository_id), root_path=str(repository), full_commit_hash=sha,
+                        branch=None if branch == 'HEAD' else branch, shallow=shallow,
                         configuration=config.model_dump(mode='json'), warnings=warnings)
         except ExtractionError as exc:
             return fail(exc.code, str(exc))
@@ -173,6 +186,57 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
                 raise
             return fail('INVALID_CURSOR', 'Cursor is invalid or belongs to another report.', 422)
 
+    @app.get('/api/v1/scans/{scan_id}/source')
+    def source(scan_id: str, path: str = Query(min_length=1, max_length=4096)):
+        """Preview only a Python blob recorded in the completed pinned scan."""
+        row = store.get(scan_id, repository_id)
+        if row is None:
+            return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
+        if row['status']['status'] != 'completed':
+            return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
+        report = row['result']
+        if report['extractor_version'] != EXTRACTOR_VERSION:
+            return fail('RESCAN_REQUIRED', 'Run a new scan to inspect source with the current contract.', 409)
+        file = next((item for item in report['files'] if item['path'] == path), None)
+        if file is None:
+            return fail('SOURCE_NOT_IN_SCAN', 'The requested file is not in this completed scan.', 404)
+        if file['function_analysis_status'] == 'skipped':
+            return fail('SOURCE_UNAVAILABLE', 'Source preview is unavailable for this skipped file.', 409)
+        reader = GitReader(repository, config)
+        try:
+            size = int(reader.run('cat-file', '-s', file['blob_id']).strip())
+            if size > min(config.max_blob_bytes, 256 * 1024):
+                return fail('SOURCE_TOO_LARGE', 'Source preview is limited to 256 KiB.', 413)
+            raw = reader.run('cat-file', 'blob', file['blob_id'], max_bytes=size)
+            encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+            content = raw.decode(encoding)
+        except (ExtractionError, UnicodeError, SyntaxError, ValueError, LookupError):
+            return fail('SOURCE_UNAVAILABLE', 'The pinned source blob cannot be decoded or read.', 409)
+        return dict(scan_id=scan_id, full_commit_hash=report['full_commit_hash'],
+                    path=path, blob_id=file['blob_id'], content=content)
+
+    if pilot_scorer is not None:
+        @app.get('/api/v1/scans/{scan_id}/pilot-scores')
+        def pilot_scores(scan_id: str):
+            row = store.get(scan_id, repository_id)
+            if row is None:
+                return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
+            if row['status']['status'] != 'completed':
+                return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
+            if row['result']['extractor_version'] != EXTRACTOR_VERSION:
+                return fail('RESCAN_REQUIRED', 'Run a new scan for pilot feature compatibility.', 409)
+            try:
+                scores = pilot_scorer.score(row['result'])
+            except ValueError:
+                return fail('PILOT_FEATURES_UNAVAILABLE', 'This scan cannot be scored by the pilot model.', 409)
+            return {
+                'scan_id': scan_id,
+                'status': 'pilot_not_validated',
+                'feature_schema_version': FEATURE_SCHEMA,
+                'model_sha256': pilot_scorer.artifact_sha256,
+                'scores': scores,
+            }
+
     return app
 
 
@@ -183,9 +247,12 @@ def main():
     parser.add_argument('--database', type=Path)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--pilot-model', type=Path,
+                        help='Explicit path to a trusted local pilot .joblib artifact')
     args = parser.parse_args()
     config = ExtractionConfig.model_validate_json(args.config.read_text(encoding='utf-8')) if args.config else ExtractionConfig()
-    app = create_app(args.repository, os.environ.get('GIRA_SESSION_TOKEN', ''), args.database, config)
+    app = create_app(args.repository, os.environ.get('GIRA_SESSION_TOKEN', ''), args.database,
+                     config, args.pilot_model)
     uvicorn.run(app, host='127.0.0.1', port=args.port)
 
 
