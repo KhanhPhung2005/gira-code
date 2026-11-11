@@ -19,7 +19,7 @@ Làm việc bằng tiếng Việt. Thực hiện yêu cầu trên dữ liệu v�
 2. Kiểm khóa mẫu repo + full snapshot SHA + file path, dòng trùng, kiểu dữ liệu, số không hữu hạn, ô thiếu và missing flags.
 3. Đối chiếu công thức với extractor đang dùng. Các công thức thường gặp:
    - churn = added_lines + deleted_lines.
-   - relative_churn = churn / max(loc, 1).
+   - Với feature schema `file-python-s2-v3`, `relative_churn = added_lines / executable_loc` khi `executable_loc > 0`. Đây là M1 thích ứng ở mức file: phía dòng thêm của Git bao gồm dòng mới của phần thay thế; dòng xóa không cộng vào tử số. Nếu mẫu số bằng 0 hoặc không đếm được, giá trị là null với missing reason. Schema v2 cũ dùng công thức khác; không trộn hai phiên bản khi train.
    - change_frequency = touching_commits / max(file_age_days, 1).
 4. Kiểm phạm vi lịch sử, first-parent/merge, rename, cách đếm contributor, timestamp, LOC và complexity. Không tự coi LOC là số dòng không trống; đọc định nghĩa trong code.
 5. Kiểm ngày kết thúc theo dõi bằng snapshot + horizon_days. Cửa sổ quan sát nhãn tương lai tách biệt với cửa sổ lịch sử để tính features. Features không được lấy thông tin sau snapshot.

@@ -18,6 +18,52 @@ nếu muốn dùng prototype cũ. Sprint 2 chưa huấn luyện model hoặc t�
 
 MVP: Git history -> metrics -> model -> VS Code extension -> report/CSV.
 
+## Train thử ML từ source (CK-016 pilot)
+
+Trong môi trường Anaconda `gira-ml` dùng Python 3.12, đứng tại thư mục repo này:
+
+```powershell
+python -m pip install -r requirements-ml-pilot.txt
+python -m backend.ml.train_pilot
+```
+
+Lệnh đọc hai workbook Click/Underthesea đã review trong `D:\CAPSTONE\datasets`, chỉ lấy
+`APPROVED` + `train_eligible=True` với schema `file-python-s2-v3`, và ghi model cùng
+manifest vào `D:\CAPSTONE\outputs\ml_pilot`. Có thể xem đường dẫn tùy chọn bằng
+`python -m backend.ml.train_pilot --help`. Đây là mô hình **pilot chưa đánh giá**:
+script không tạo temporal split hoặc điểm rủi ro API chính thức; không bật model trong
+`/result` cho tới khi data gate, baseline/test và model card được nhóm xác nhận.
+
+### Nối thử model vào Backend (CK-017 pilot)
+
+Chỉ dùng artifact local tin cậy đã train ở trên. Trong Anaconda Prompt:
+
+```bat
+conda activate gira-ml
+cd /d D:\CAPSTONE\gira-code-develop
+set GIRA_SESSION_TOKEN=<session-token-local>
+python -m backend.sprint2_api --repository <git-root-can-quet> --pilot-model D:\CAPSTONE\outputs\ml_pilot\gira_lr_pilot.joblib
+```
+
+Sau khi quét bằng extension hoặc API, gọi
+`GET /api/v1/scans/{scan_id}/pilot-scores` với cùng Bearer token. Endpoint riêng trả
+`pilot_score` cho từng file và `status=pilot_not_validated`; `/result` và trường
+`risk_score` tiếp tục giữ nguyên. Nếu không truyền `--pilot-model`, route pilot không
+được bật. Service kiểm hash artifact với manifest, feature schema/thứ tự và phiên bản
+scikit-learn lúc khởi động; không tải model nhận qua request. Chỉ cho điểm khi history
+đầy đủ. Điểm pilot chưa được temporal test hoặc calibration, không diễn giải như xác
+suất lỗi đã kiểm chứng.
+
+### Chuyển bản train pilot sang máy khác không dùng Git
+
+Chạy `python tools/build_ml_pilot_bundle.py` từ thư mục repo sau khi có hai workbook
+đã review trong thư mục `../datasets`. Lệnh tạo `../outputs/gira_ml_pilot_portable.zip`
+chứa source train, dữ liệu, thư viện cần cài và hướng dẫn. Giải nén ZIP trên máy khác,
+cài Python 3.12 và làm theo `README.md` trong gói. Không cần Git để train từ hai
+workbook đã chuẩn bị; muốn **trích xuất lại feature từ repository** vẫn cần Git và
+repository nguồn. Nếu đã có gói cùng tên, dùng `--destination` với đường dẫn mới để
+không ghi đè dữ liệu cũ. Chỉ chia sẻ workbook trong phạm vi nhóm được phép sử dụng.
+
 ## Chạy thử
 
 ```bash

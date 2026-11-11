@@ -6,14 +6,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.api_contracts import FunctionResult, GitOid, ReportWarning, ScanRequest
 
-EXTRACTOR_VERSION = 'git-python-s2-3'
-FEATURE_SCHEMA = 'file-python-s2-v2'
+EXTRACTOR_VERSION = 'git-python-s2-4'
+FEATURE_SCHEMA = 'file-python-s2-v3'
 FUNCTION_POLICY = 'python-ast-decisions-v1'
 HISTORY_POLICY = 'first-parent-rename50-v1'
+SCOPED_CLOCK_POLICY = 'first-parent-rename50-scoped-clock-v2'
 FEATURE_NAMES = (
     'added_lines', 'deleted_lines', 'churn', 'relative_churn', 'touching_commits',
     'change_frequency', 'contributor_count', 'file_age_days', 'recency_days',
-    'loc', 'function_count', 'max_complexity',
+    'loc', 'executable_loc', 'function_count', 'max_complexity',
 )
 
 
@@ -24,7 +25,7 @@ class Model(BaseModel):
 class ExtractionConfig(Model):
     model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
     history_scope: Literal['all'] = 'all'
-    history_policy: Literal['first-parent-rename50-v1'] = HISTORY_POLICY
+    history_policy: Literal['first-parent-rename50-v1', 'first-parent-rename50-scoped-clock-v2'] = HISTORY_POLICY
     function_policy: Literal['python-ast-decisions-v1'] = FUNCTION_POLICY
     exclusions: tuple[str, ...] = ('.git', '.venv', 'venv', 'node_modules', '__pycache__', 'vendor', 'dist', 'build')
     max_commits: int = Field(default=10000, ge=1, le=100000)
@@ -78,6 +79,7 @@ class Sprint2File(Model):
     file_age_days: float | None = Field(default=None, ge=0)
     recency_days: float | None = Field(default=None, ge=0)
     loc: int | None = Field(default=None, ge=0)
+    executable_loc: int | None = Field(default=None, ge=0)
     function_count: int | None = Field(default=None, ge=0)
     max_complexity: int | None = Field(default=None, ge=1)
     missing_flags: dict[str, str] = Field(default_factory=dict)
@@ -97,6 +99,14 @@ class Sprint2File(Model):
             if (self.added_lines is None or self.deleted_lines is None or
                     self.churn != self.added_lines + self.deleted_lines):
                 raise ValueError('churn must equal added_lines + deleted_lines')
+        if self.relative_churn is not None:
+            if self.added_lines is None or self.executable_loc is None or self.executable_loc <= 0:
+                raise ValueError('relative_churn requires added_lines and positive executable_loc')
+            expected = self.added_lines / self.executable_loc
+            if abs(self.relative_churn - expected) > 1e-12:
+                raise ValueError('relative_churn must equal added_lines / executable_loc')
+        if self.executable_loc == 0 and self.missing_flags.get('relative_churn') != 'ZERO_EXECUTABLE_LOC':
+            raise ValueError('zero executable_loc requires missing relative_churn reason ZERO_EXECUTABLE_LOC')
         if self.function_analysis_status == 'completed':
             if self.function_count != len(self.functions):
                 raise ValueError('function_count must match extracted functions')
@@ -106,9 +116,9 @@ class Sprint2File(Model):
 
 
 class ExtractionResult(Model):
-    result_schema_version: Literal['git-report-s2-v2'] = 'git-report-s2-v2'
-    feature_schema_version: Literal['file-python-s2-v2'] = FEATURE_SCHEMA
-    extractor_version: Literal['git-python-s2-3'] = EXTRACTOR_VERSION
+    result_schema_version: Literal['git-report-s2-v3'] = 'git-report-s2-v3'
+    feature_schema_version: Literal['file-python-s2-v3'] = FEATURE_SCHEMA
+    extractor_version: Literal['git-python-s2-4'] = EXTRACTOR_VERSION
     full_commit_hash: GitOid
     snapshot_timestamp: int
     window_start_timestamp: int

@@ -30,7 +30,7 @@ def test_paging_manifest_auth_and_cursor(repo, tmp_path):
         url = scan(client, folder)
         assert url.startswith('/api/v1/')
         manifest = client.get(url + '/result').json()
-        assert manifest['result_schema_version'] == 'git-report-s2-v3'
+        assert manifest['result_schema_version'] == 'git-report-s2-v4'
         assert 'commits' not in manifest and 'functions' not in manifest['files'][0]
         assert 'changes' not in manifest['files'][0]
         page = client.get(url + '/functions').json()
