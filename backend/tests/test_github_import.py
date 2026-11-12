@@ -11,7 +11,8 @@ def test_invalid_url(value):
     with pytest.raises(ValueError):
         canonical_url(value)
 
-def test_remote_scan(tmp_path,monkeypatch):
+@pytest.mark.parametrize("with_pilot", [False, True])
+def test_remote_scan(tmp_path,monkeypatch,with_pilot):
     repo=tmp_path/"fixture"
     repo.mkdir()
     (repo/"sample.py").write_text("def hello():\n    return 1\n")
@@ -21,8 +22,13 @@ def test_remote_scan(tmp_path,monkeypatch):
         assert url=="https://github.com/pallets/jinja.git"
         shutil.copytree(repo,target)
     monkeypatch.setattr("backend.github_import.clone_public",clone)
+    model = None
+    if with_pilot:
+        from backend.tests.test_pilot_inference import pilot_artifact
+        model = tmp_path / "pilot.joblib"
+        pilot_artifact(model)
     headers={"Authorization":"Bearer test-token"}
-    with TestClient(create_app(repo,"test-token",tmp_path/"bound.sqlite3")) as client:
+    with TestClient(create_app(repo,"test-token",tmp_path/"bound.sqlite3", pilot_model=model)) as client:
         assert client.post("/api/v1/github/repositories",json={"url":"https://github.com/pallets/jinja"}).status_code==401
         imported=client.post("/api/v1/github/repositories",headers=headers,json={"url":"https://github.com/pallets/jinja"})
         assert imported.status_code==200,imported.text
@@ -35,7 +41,15 @@ def test_remote_scan(tmp_path,monkeypatch):
         assert client.get(route,headers=headers).json()["status"]=="completed"
         result=client.get(route+"/result",headers=headers)
         assert result.status_code==200,result.text
-        assert result.json()["result_schema_version"]=="git-report-s2-v3"
+        assert result.json()["result_schema_version"]=="git-report-s2-v4"
         funcs=client.get(route+"/functions",headers=headers)
         assert funcs.status_code==200,funcs.text
         assert funcs.json()["items"][0]["qualified_name"]=="hello"
+        source = client.get(route+"/source", headers=headers, params={"path": "sample.py"})
+        assert source.status_code == 200, source.text
+        assert source.json()["content"] == "def hello():\n    return 1\n"
+        assert source.json()["scan_id"] == accepted.json()["scan_id"]
+        pilot = client.get(route+"/pilot-scores", headers=headers)
+        assert pilot.status_code == (200 if with_pilot else 404), pilot.text
+        if with_pilot:
+            assert pilot.json()["scores"][0]["path"] == "sample.py"

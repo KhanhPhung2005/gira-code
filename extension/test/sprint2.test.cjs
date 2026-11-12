@@ -5,12 +5,12 @@ const { renderReport } = require('../out/report');
 
 function report() {
   return {
-    result_schema_version: 'git-report-s2-v2', feature_schema_version: 'file-python-s2-v2',
+    result_schema_version: 'git-report-s2-v3', feature_schema_version: 'file-python-s2-v3',
     scan_id: 's', repository_id: 'r', full_commit_hash: 'a'.repeat(40), revision: 'HEAD', warnings: [],
     configuration: { history_scope: 'all', history_policy: 'first-parent-rename50-v1', function_policy: 'python-ast-decisions-v1' },
     files: [{ path: 'sample.py', added_lines: null, deleted_lines: null, churn: null, relative_churn: null,
       touching_commits: null, change_frequency: null, contributor_count: null, file_age_days: null, recency_days: null,
-      loc: 2, function_count: 1, max_complexity: 1, risk_score: null,
+      loc: 2, executable_loc: 2, function_count: 1, max_complexity: 1, risk_score: null,
       missing_flags: Object.fromEntries(['added_lines', 'deleted_lines', 'churn', 'relative_churn', 'touching_commits', 'change_frequency', 'contributor_count', 'file_age_days', 'recency_days'].map(k => [k, 'SHALLOW_HISTORY'])),
       functions: [{ file_path: 'sample.py', qualified_name: '<script>alert(1)</script>', start_line: 1, end_line: 2, raw_complexity: 1 }] }],
   };

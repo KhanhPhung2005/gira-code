@@ -8,8 +8,11 @@
       "type": "string"
     },
     "history_policy": {
-      "const": "first-parent-rename50-v1",
       "default": "first-parent-rename50-v1",
+      "enum": [
+        "first-parent-rename50-v1",
+        "first-parent-rename50-scoped-clock-v2"
+      ],
       "title": "History Policy",
       "type": "string"
     },

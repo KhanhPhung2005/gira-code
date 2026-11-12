@@ -76,15 +76,15 @@ export function parseResult(value: unknown, id: string, repositoryId: string, ha
 }
 export interface ClientOptions {
   endpoint: string; token: string; requestTimeoutMs: number; scanTimeoutMs: number; pollIntervalMs: number;
-  apiVersion?: 'v1' | 'v2'; githubUrl?: string;
+  apiVersion?: 'v1' | 'v2'; githubUrl?: string; githubSessionId?: string;
 }
 export function parseSprint2Result(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
-  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v2' && value.feature_schema_version === 'file-python-s2-v2' &&
+  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v3' && value.feature_schema_version === 'file-python-s2-v3' &&
     value.scan_id === id && value.repository_id === repositoryId && value.full_commit_hash === hash && typeof value.revision === 'string' && Array.isArray(value.files) &&
     object(value.configuration) && value.configuration.history_scope === 'all' &&
     typeof value.configuration.history_policy === 'string' && typeof value.configuration.function_policy === 'string');
   warnings(value.warnings);
-  const integers = ['added_lines', 'deleted_lines', 'churn', 'touching_commits', 'contributor_count', 'loc', 'function_count', 'max_complexity'];
+  const integers = ['added_lines', 'deleted_lines', 'churn', 'touching_commits', 'contributor_count', 'loc', 'executable_loc', 'function_count', 'max_complexity'];
   const decimals = ['relative_churn', 'change_frequency', 'file_age_days', 'recency_days'];
   for (const file of value.files) {
     requireValid(object(file) && typeof file.path === 'string' && file.path.length > 0 && !file.path.startsWith('/') && !/[\\:]/.test(file.path) && !file.path.split('/').includes('..') &&
@@ -95,6 +95,9 @@ export function parseSprint2Result(value: unknown, id: string, repositoryId: str
         (integers.includes(key) ? count(metric) : typeof metric === 'number' && Number.isFinite(metric) && metric >= 0) && !(key in file.missing_flags));
     }
     requireValid(file.churn === null || file.churn === file.added_lines + file.deleted_lines);
+    requireValid(file.relative_churn === null || (file.executable_loc > 0 && file.added_lines !== null &&
+      Math.abs(file.relative_churn - file.added_lines / file.executable_loc) <= 1e-12));
+    requireValid(file.executable_loc !== 0 || (file.relative_churn === null && file.missing_flags.relative_churn === 'ZERO_EXECUTABLE_LOC'));
     requireValid(Object.values(file.missing_flags).every(reason => typeof reason === 'string'));
     for (const fn of file.functions) {
       requireValid(object(fn) && typeof fn.qualified_name === 'string' && count(fn.start_line) && fn.start_line >= 1 && count(fn.end_line) && fn.end_line >= fn.start_line &&
@@ -103,7 +106,7 @@ export function parseSprint2Result(value: unknown, id: string, repositoryId: str
   }
   return value as unknown as ScanResult;
 }
-export interface Update { message: string; status?: ScanStatus }
+export interface Update { message: string; status?: ScanStatus; githubSessionId?: string }
 export async function scanService(options: ClientOptions, workspacePath: string, revision: string,
   report: (update: Update) => void, signal: AbortSignal): Promise<ScanResult> {
   const endpoint = normalizeEndpoint(options.endpoint);
@@ -152,6 +155,7 @@ export async function scanService(options: ClientOptions, workspacePath: string,
         throw new ServiceError('INVALID_RESPONSE', 'POST /api/v1/github/repositories; session_id must contain 32 hexadecimal characters');
       }
       prefix = `/github/${imported.session_id}/api/${version}`;
+      report({ message: 'Đã tải repository GitHub.', githubSessionId: imported.session_id });
     }
     report({ message: 'Đang kết nối backend…' });
     const health = await request(`${prefix}/health`);
@@ -234,6 +238,37 @@ export function progressMessage(status: ScanStatus): string {
   return title + percent + files + dirty;
 }
 
+/** Optional, separate pilot score. Never folds an unvalidated score into risk_score. */
+export async function fetchPilotScores(options: ClientOptions, scanId: string, paths: string[]):
+  Promise<Record<string, number> | undefined> {
+  const endpoint = normalizeEndpoint(options.endpoint);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.requestTimeoutMs);
+  try {
+    if (options.githubSessionId && !/^[a-f0-9]{32}$/.test(options.githubSessionId)) { return undefined; }
+    const prefix = options.githubSessionId ? `/github/${options.githubSessionId}` : '';
+    const response = await fetch(`${endpoint}${prefix}/api/v1/scans/${scanId}/pilot-scores`, {
+      headers: { Authorization: `Bearer ${options.token}` }, redirect: 'error', signal: controller.signal,
+    });
+    if (response.status === 404 || response.status === 409) { return undefined; }
+    if (!response.ok) { return undefined; }
+    const value: unknown = await response.json();
+    requireValid(object(value) && value.scan_id === scanId && value.status === 'pilot_not_validated' &&
+      value.feature_schema_version === 'file-python-s2-v3' && Array.isArray(value.scores));
+    const allowed = new Set(paths);
+    const scores: Record<string, number> = Object.create(null);
+    for (const item of value.scores) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) &&
+        !(item.path in scores) && typeof item.pilot_score === 'number' &&
+        Number.isFinite(item.pilot_score) && item.pilot_score >= 0 && item.pilot_score <= 1);
+      scores[item.path] = item.pilot_score;
+    }
+    requireValid(Object.keys(scores).length === paths.length);
+    return scores;
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
 
 const coverageKeys = ['attempted_files', 'parsed_files', 'failed_files', 'syntax_error_files', 'skipped_files', 'total_functions'] as const;
 function parseAnalysis(value: unknown): FunctionAnalysis {
@@ -249,7 +284,7 @@ function parseAnalysis(value: unknown): FunctionAnalysis {
 }
 
 export function parseManifest(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
-  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v3' && Array.isArray(value.files));
+  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v4' && Array.isArray(value.files));
   const analysis = parseAnalysis(value.function_analysis);
   requireValid(value.files.every((file: unknown) => object(file) && !('functions' in file) &&
     ['completed', 'failed', 'skipped'].includes(file.function_analysis_status) &&
@@ -260,7 +295,7 @@ export function parseManifest(value: unknown, id: string, repositoryId: string, 
     value.files.filter((file: any) => file.function_analysis_status === 'failed').length === analysis.failed_files &&
     value.files.reduce((sum: number, file: any) => sum + (file.function_count ?? 0), 0) === analysis.total_functions);
   // Reuse metric validation without treating functions as part of the wire manifest.
-  parseSprint2Result({ ...value, result_schema_version: 'git-report-s2-v2',
+  parseSprint2Result({ ...value, result_schema_version: 'git-report-s2-v3',
     files: value.files.map((file: any) => ({ ...file, functions: [] })) }, id, repositoryId, hash);
   return value as unknown as ScanResult;
 }

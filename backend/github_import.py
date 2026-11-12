@@ -43,7 +43,7 @@ def clone_public(url, destination):
         raise ValueError("Could not download the public GitHub repository") from None
 
 
-def install_github_routes(app, token, cache_root, config, factory):
+def install_github_routes(app, token, cache_root, config, factory, pilot_model=None):
     sessions = AsyncExitStack()
     import_lock = asyncio.Lock()
     original_lifespan = app.router.lifespan_context
@@ -75,7 +75,7 @@ def install_github_routes(app, token, cache_root, config, factory):
             repository = root / "repository"
             try:
                 await asyncio.to_thread(clone_public, url, repository)
-                child = factory(repository, token, root / "scans.sqlite3", config, github=False)
+                child = factory(repository, token, root / "scans.sqlite3", config, pilot_model, github=False)
                 await sessions.enter_async_context(child.router.lifespan_context(child))
             except ValueError as exc:
                 return error("GITHUB_IMPORT_FAILED", str(exc), 422)

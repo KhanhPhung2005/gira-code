@@ -30,7 +30,7 @@ def test_paging_manifest_auth_and_cursor(repo, tmp_path):
         url = scan(client, folder)
         assert url.startswith('/api/v1/')
         manifest = client.get(url + '/result').json()
-        assert manifest['result_schema_version'] == 'git-report-s2-v3'
+        assert manifest['result_schema_version'] == 'git-report-s2-v4'
         assert 'commits' not in manifest and 'functions' not in manifest['files'][0]
         assert 'changes' not in manifest['files'][0]
         page = client.get(url + '/functions').json()
@@ -121,7 +121,7 @@ def test_evidence_contract_and_snapshots(repo, tmp_path):
         bad['items'][0]['evidence'][0][field] = value
         with pytest.raises(ValidationError):
             FunctionPageResponse.model_validate_json(json.dumps(bad))
-    for model, name in ((FunctionPageResponse, 'FunctionPageResponse-v1'), (ResultManifest, 'ResultManifest-v1')):
+    for model, name in ((FunctionPageResponse, 'FunctionPageResponse-v1'), (ResultManifest, 'ResultManifest-v4')):
         stored = Path(__file__).resolve().parents[1] / 'schemas' / f'{name}.schema.json'
         assert json.loads(stored.read_text(encoding='utf-8')) == model.model_json_schema()
 

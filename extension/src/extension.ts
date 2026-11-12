@@ -2,7 +2,10 @@ import * as vscode from 'vscode';
 import { join } from 'node:path';
 import { scanStub, Scenario, ScanResult } from './stub';
 import { renderReport } from './report';
-import { scanService, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
+import { scanService, fetchPilotScores, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
+import { DashboardPanel } from './dashboard';
+import { GiraSidebarProvider } from './sidebar';
+import { GiraStatusBar } from './status';
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('GIRA');
@@ -10,7 +13,65 @@ export function activate(context: vscode.ExtensionContext): void {
   let active: AbortController | undefined;
   let panel: vscode.WebviewPanel | undefined;
   let previous: { result: ScanResult; name: string; stub: boolean } | undefined;
+  const statusBar = typeof vscode.window.createStatusBarItem === 'function' ? new GiraStatusBar(context.secrets) : undefined;
+  if (statusBar) { context.subscriptions.push(statusBar); }
   context.subscriptions.push(output, { dispose: () => { active?.abort(); panel?.dispose(); } });
+  const sidebar = new GiraSidebarProvider();
+  if (typeof vscode.window.registerWebviewViewProvider === 'function') {
+    context.subscriptions.push(vscode.window.registerWebviewViewProvider(
+      GiraSidebarProvider.viewType, sidebar));
+  }
+  context.subscriptions.push(vscode.commands.registerCommand('gira.navigate', (tab: string) => DashboardPanel.current?.navigate(tab)));
+  context.subscriptions.push(vscode.commands.registerCommand('gira.showReport', () => {
+    DashboardPanel.show(context.extensionUri);
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand('gira.cancelScan', () => active?.abort()));
+
+  async function refreshContext(): Promise<void> {
+    const panel = DashboardPanel.current;
+    if (!panel) { return; }
+    const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
+    const config = vscode.workspace.getConfiguration('gira');
+    if (config.get<string>('mode', 'service') === 'stub') {
+      panel.post({ command: 'repository', status: 'demo', workspacePath });
+      return;
+    }
+    let endpoint: string;
+    try { endpoint = normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765')); }
+    catch { panel.post({ command: 'repository', status: 'invalid_config', workspacePath }); return; }
+    const token = await context.secrets.get(`session:${endpoint}`);
+    if (!token) { panel.post({ command: 'repository', status: 'missing_token', workspacePath, endpoint }); return; }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const healthResponse = await fetch(`${endpoint}/api/v1/health`, { headers, redirect: 'error', signal: controller.signal });
+      if (healthResponse.status === 401) { panel.post({ command: 'repository', status: 'token_invalid', workspacePath, endpoint }); return; }
+      if (!healthResponse.ok) { throw new Error('HEALTH_FAILED'); }
+      const health = await healthResponse.json() as Record<string, unknown>;
+      if (health.status !== 'ready' || health.engine_mode !== 'git-python-sprint2') {
+        panel.post({ command: 'repository', status: 'wrong_backend', workspacePath, endpoint }); return;
+      }
+      const response = await fetch(`${endpoint}/api/v1/repository`, { headers, redirect: 'error', signal: controller.signal });
+      if (!response.ok) { throw new Error('REPOSITORY_FAILED'); }
+      const repository = await response.json() as Record<string, unknown>;
+      if (typeof repository.root_path !== 'string' || typeof repository.full_commit_hash !== 'string' ||
+          !Array.isArray(repository.warnings) || !repository.configuration || typeof repository.configuration !== 'object') {
+        throw new Error('INVALID_REPOSITORY');
+      }
+      panel.post({ command: 'repository', status: 'ready', workspacePath, endpoint,
+        rootPath: repository.root_path, branch: typeof repository.branch === 'string' ? repository.branch : null,
+        fullCommitHash: repository.full_commit_hash, shallow: repository.shallow === true,
+        configuration: repository.configuration, warnings: repository.warnings,
+        pilotModelEnabled: health.pilot_model_enabled === true });
+      sidebar.post({ command: 'state', scanning, hasResult: !!previous, files: previous?.result.files.length ?? null,
+        functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0,
+        pilot: health.pilot_model_enabled === true });
+    } catch {
+      panel.post({ command: 'repository', status: 'offline', workspacePath, endpoint });
+    } finally { clearTimeout(timeout); }
+  }
+  context.subscriptions.push(vscode.commands.registerCommand('gira.refreshContext', refreshContext));
 
   async function sessionToken(endpoint: string, replace = false): Promise<string | undefined> {
     const key = `session:${endpoint}`;
@@ -30,16 +91,23 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(vscode.commands.registerCommand('gira.setSessionToken', async () => {
     try {
       const endpoint = normalizeEndpoint(vscode.workspace.getConfiguration('gira').get<string>('serviceUrl', 'http://127.0.0.1:8765'));
-      if (await sessionToken(endpoint, true)) { void vscode.window.showInformationMessage('GIRA: Đã lưu session token.'); }
+      if (await sessionToken(endpoint, true)) {
+        void vscode.window.showInformationMessage('GIRA: Đã lưu session token.');
+        void statusBar?.refresh();
+        void refreshContext();
+      }
     } catch (error) { void vscode.window.showErrorMessage(`GIRA: ${explainError(error)}`); }
   }));
-  context.subscriptions.push(vscode.commands.registerCommand('gira.scan', async () => {
+  context.subscriptions.push(vscode.commands.registerCommand('gira.scan', async (requestedRevision?: string) => {
     if (scanning) { void vscode.window.showInformationMessage('GIRA: Một lượt quét đang chạy.'); return; }
     scanning = true;
+    let scanSucceeded = false;
+    let scanFailed = false;
     try {
       const source = await vscode.window.showQuickPick(['Workspace local', 'GitHub URL'], { title: 'GIRA: Chọn nguồn quét' });
       if (!source) { return; }
       let githubUrl: string | undefined;
+      let githubSessionId: string | undefined;
       if (source === 'GitHub URL') {
         githubUrl = await vscode.window.showInputBox({ title: 'GIRA: Scan GitHub', prompt: 'URL repo public, ví dụ https://github.com/pallets/jinja', ignoreFocusOut: true,
           validateInput: value => /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+\/?$/.test(value.trim()) ? undefined : 'Nhập URL https://github.com/owner/repo.' });
@@ -61,6 +129,10 @@ export function activate(context: vscode.ExtensionContext): void {
       if (token === undefined) { return; }
       active = new AbortController();
       const controller = active;
+      statusBar?.scanning();
+      sidebar.post({ command: 'state', scanning: true, hasResult: !!previous, files: previous?.result.files.length ?? null,
+        functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0, pilot: false });
+      DashboardPanel.current?.post({ command: 'scanning', revision: requestedRevision ?? config.get<string>('revision', 'HEAD') });
       const result = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
         title: stub ? 'GIRA: Scan (giả lập)' : 'GIRA: Scan repository', cancellable: !stub,
@@ -73,6 +145,7 @@ export function activate(context: vscode.ExtensionContext): void {
           const increment = percent == null ? undefined : Math.max(0, percent - lastPercent);
           if (percent != null) { lastPercent = Math.max(lastPercent, percent); }
           progress.report({ message, ...(increment === undefined ? {} : { increment }) });
+          DashboardPanel.current?.post({ command: 'progress', message, percent: percent ?? null });
           if (message !== lastMessage) { output.appendLine(`[${stub ? 'STUB' : 'SERVICE'}] ${message}`); lastMessage = message; }
         };
         try {
@@ -85,26 +158,52 @@ export function activate(context: vscode.ExtensionContext): void {
             apiVersion: config.get<'v1' | 'v2'>('apiVersion', 'v1'),
             requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
             scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000) + (githubUrl ? 100000 : 0), pollIntervalMs: 750,
-          }, folder?.uri.fsPath ?? '', config.get<string>('revision', 'HEAD'),
-          event => update(event.message, event.status?.progress_percent), controller.signal);
+          }, folder?.uri.fsPath ?? '', requestedRevision ?? config.get<string>('revision', 'HEAD'),
+          event => {
+            if (event.githubSessionId) { githubSessionId = event.githubSessionId; }
+            update(event.message, event.status?.progress_percent);
+          }, controller.signal);
         } finally { listener.dispose(); }
       });
-      if (!panel) {
-        panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Báo cáo', vscode.ViewColumn.One, { enableScripts: false, localResourceRoots: [] });
-        panel.onDidDispose(() => { panel = undefined; previous = undefined; }, undefined, context.subscriptions);
-      }
       previous = { result, name, stub };
-      panel.title = stub ? 'GIRA — Kết quả giả lập' : 'GIRA — Kết quả Git';
-      panel.webview.html = renderReport(result, name, stub);
-      panel.reveal();
+      sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
+        functions: result.functions?.length ?? null, warnings: result.warnings.length, pilot: false });
+      if (DashboardPanel.current) {
+        const pilotScores = stub ? undefined : await fetchPilotScores({ endpoint, token, githubSessionId,
+          requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
+          scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
+        }, result.scan_id, result.files.map(file => file.path));
+        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores,
+          workspace_path: githubUrl ?? folder!.uri.fsPath }, folder?.uri, stub ? undefined : { endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token });
+      } else {
+        if (!panel) {
+          panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Báo cáo', vscode.ViewColumn.One, { enableScripts: false, localResourceRoots: [] });
+          panel.onDidDispose(() => { panel = undefined; previous = undefined; }, undefined, context.subscriptions);
+        }
+        panel.title = stub ? 'GIRA — Kết quả giả lập' : 'GIRA — Kết quả Git';
+        panel.webview.html = renderReport(result, name, stub);
+        panel.reveal();
+      }
+      scanSucceeded = true;
+      if (!githubUrl) { void refreshContext(); }
     } catch (error) {
+      scanFailed = true;
+      statusBar?.failed();
       const message = explainError(error);
       output.appendLine(message);
+      DashboardPanel.current?.post({ command: 'error', message });
       if (panel && previous) {
         panel.webview.html = renderReport(previous.result, previous.name, previous.stub, 'Lượt quét mới chưa có kết quả. Đây là báo cáo của lượt quét trước.');
       }
       if (error instanceof ServiceError && error.code === 'CANCELLED') { void vscode.window.showInformationMessage(`GIRA: ${message}`); }
       else { void vscode.window.showErrorMessage(`GIRA: ${message}`); }
-    } finally { active = undefined; scanning = false; }
+    } finally {
+      active = undefined; scanning = false;
+      if (scanSucceeded) { statusBar?.ready(); }
+      sidebar.post({ command: 'state', scanning: false, error: scanFailed, hasResult: !!previous,
+        files: previous?.result.files.length ?? null, functions: previous?.result.functions?.length ?? null,
+        warnings: previous?.result.warnings.length ?? 0, pilot: false });
+      void statusBar?.refresh();
+    }
   }));
 }

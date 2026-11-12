@@ -31,6 +31,7 @@ def warning(code, message, path=None):
         'FUNCTION_PARSE_ERROR': 'Correct Python syntax at this snapshot or select another revision.',
         'SOURCE_RECURSION_LIMIT': 'Reduce source nesting or inspect the parser resource limit.',
         'SOURCE_PARSE_FAILURE': 'Inspect source validity and the recorded Python runtime.',
+        'SOURCE_TOKENIZE_FAILURE': 'Inspect the source lines that could not be tokenized.',
         'SOURCE_ENCODING': 'Check the source encoding declaration and bytes.',
         'BLOB_TOO_LARGE': 'Review max_blob_bytes or exclude this source explicitly.',
         'BINARY_SOURCE': 'Choose a text Python source file.',
@@ -56,10 +57,17 @@ class GitReader:
         env['GIT_GRAFT_FILE'] = os.devnull
         if self.snapshot:
             env['GIT_ATTR_SOURCE'] = self.snapshot
-        command = ['git', '-C', str(self.root), '-c', f'core.hooksPath={os.devnull}',
+        # The caller has explicitly bound this service to this canonical root.
+        # Trust only that root for this Git invocation; never change global Git config.
+        command = ['git', '-C', str(self.root), '-c', f'safe.directory={self.root.as_posix()}',
+                   '-c', f'core.hooksPath={os.devnull}',
                    '-c', 'core.fsmonitor=false', '-c', 'core.pager=cat',
                    '-c', 'core.quotePath=false', '-c', 'diff.algorithm=myers',
                    '-c', f'core.attributesFile={os.devnull}', *args]
+        if self.config.history_policy == 'first-parent-rename50-scoped-clock-v2':
+            # Pin line-ending treatment across machines; otherwise a local or
+            # system core.autocrlf setting can silently change Git numstat.
+            command[3:3] = ['-c', 'core.autocrlf=false']
         # Spool output rather than loading an unbounded process pipe into memory.
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             try:
@@ -163,16 +171,21 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
     lower = min(c['committed_at'] for c in commits)
     mainline = reader.run('rev-list', '--first-parent', sha, '--').decode('ascii').splitlines()
     mainline_set = set(mainline)
+    scoped_clock = config.history_policy == 'first-parent-rename50-scoped-clock-v2'
     clock_skew = False
     for c in commits:
         c['on_first_parent'] = c['commit'] in mainline_set
-        c['in_window'] = c['committed_at'] <= snapshot_time
+        c['in_window'] = scoped_clock or c['committed_at'] <= snapshot_time
         if c['committed_at'] > snapshot_time or any(
                 by_sha[p]['committed_at'] > c['committed_at'] for p in c['parents'] if p in by_sha):
             clock_skew = True
     if clock_skew:
-        warnings.append(warning('NON_MONOTONIC_HISTORY', 'Commit timestamps are inconsistent; temporal history features are unavailable.'))
-    complete = not shallow and not clock_skew
+        message = ('Commit timestamps are inconsistent; time features are missing only for affected file lineages.'
+                   if scoped_clock else 'Commit timestamps are inconsistent; temporal history features are unavailable.')
+        warnings.append(warning('NON_MONOTONIC_HISTORY', message))
+    # Git ancestry determines availability. Under v2, unrelated clock skew does
+    # not erase reliable counts for every file in the snapshot.
+    complete = not shallow and (scoped_clock or not clock_skew)
 
     tree = reader.run('ls-tree', '-r', '-z', '--full-tree', sha)
     files = {}
@@ -252,15 +265,25 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
         if total_bytes > config.max_total_blob_bytes:
             raise ExtractionError('SOURCE_LIMIT', 'Total source size exceeds max_total_blob_bytes.')
         if size > config.max_blob_bytes:
-            static = dict(loc=None, functions=[], reason='BLOB_TOO_LARGE', status='skipped')
+            static = dict(loc=None, executable_loc=None, executable_loc_reason='BLOB_TOO_LARGE',
+                          functions=[], reason='BLOB_TOO_LARGE', status='skipped')
         else:
             raw_source = reader.run('cat-file', 'blob', item['blob_id'], max_bytes=config.max_blob_bytes)
             static = analyze_source(raw_source, path, sha)
         if static['reason']:
             warnings.append(warning(static['reason'], 'Static analysis is incomplete for this source file.', path))
-        history_reason = ('SHALLOW_HISTORY' if shallow else 'NON_MONOTONIC_HISTORY' if clock_skew else item['history_reason'])
+        if static.get('executable_loc_reason') == 'SOURCE_TOKENIZE_FAILURE':
+            warnings.append(warning('SOURCE_TOKENIZE_FAILURE', 'Executable LOC could not be counted for this source file.', path))
+        history_reason = ('SHALLOW_HISTORY' if shallow else
+                          'NON_MONOTONIC_HISTORY' if clock_skew and not scoped_clock else
+                          item['history_reason'])
         if not item['times'] and not history_reason:
             history_reason = 'MISSING_FILE_HISTORY'
+        temporal_reason = history_reason
+        if scoped_clock and not history_reason and (
+                any(stamp > snapshot_time for stamp in item['times']) or
+                any(older > newer for newer, older in zip(item['times'], item['times'][1:]))):
+            temporal_reason = 'NON_MONOTONIC_FILE_HISTORY'
         if item['history_reason']:
             warnings.append(warning(item['history_reason'], 'Historical metrics cannot be established for this file.', path))
         values = {name: None for name in FEATURE_NAMES}
@@ -268,20 +291,33 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
         if not history_reason:
             values.update(added_lines=item['added_lines'], deleted_lines=item['deleted_lines'],
                           churn=item['added_lines'] + item['deleted_lines'], touching_commits=item['touching_commits'],
-                          contributor_count=len(item['authors']),
-                          change_frequency=item['touching_commits'] / max((snapshot_time - min(item['times'])) / 86400, 1),
+                          contributor_count=len(item['authors']))
+        if not temporal_reason:
+            values.update(change_frequency=item['touching_commits'] / max((snapshot_time - min(item['times'])) / 86400, 1),
                           file_age_days=(snapshot_time - min(item['times'])) / 86400,
                           recency_days=(snapshot_time - max(item['times'])) / 86400)
-        for name in FEATURE_NAMES[:9]:
+        for name in ('added_lines', 'deleted_lines', 'churn', 'touching_commits', 'contributor_count'):
             if history_reason:
                 missing[name] = history_reason
+        for name in ('change_frequency', 'file_age_days', 'recency_days'):
+            if temporal_reason:
+                missing[name] = temporal_reason
         values['loc'] = static['loc']
         if static['loc'] is None:
             missing['loc'] = static['reason']
-        if not history_reason and static['loc'] is not None:
-            values['relative_churn'] = values['churn'] / max(static['loc'], 1)
-        elif not history_reason:
-            missing['relative_churn'] = static['reason']
+        values['executable_loc'] = static['executable_loc']
+        if static['executable_loc'] is None:
+            missing['executable_loc'] = static.get('executable_loc_reason') or static['reason'] or 'SOURCE_TOKENIZE_FAILURE'
+        if static['executable_loc'] == 0:
+            missing['relative_churn'] = 'ZERO_EXECUTABLE_LOC'
+        elif history_reason:
+            missing['relative_churn'] = history_reason
+        elif static['executable_loc'] is None:
+            missing['relative_churn'] = missing['executable_loc']
+        else:
+            # M1-inspired file adaptation: Git's added side includes replacement lines,
+            # divided by executable LOC in this file at the pinned snapshot.
+            values['relative_churn'] = values['added_lines'] / static['executable_loc']
         if static['status'] == 'completed':
             values['function_count'] = len(static['functions'])
             if static['functions']:

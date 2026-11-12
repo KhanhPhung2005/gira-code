@@ -1014,3 +1014,34 @@ Một phiên dài có thể có nhiều bản ghi theo mốc thay đổi. Khi đ
 - Giữ nguyên stash settings; chưa commit/push. Đang chạy kiểm thử bản ghép.
 - Cập nhật hướng dẫn request và policy API để không còn chỉ dẫn sai configuration_id/v1 prototype sau merge. Stash settings vẫn nguyên vẹn.
 - Kết quả bản ghép: npm --prefix extension test: 34 passed; pytest backend/tests -q -p no:cacheprovider: 106 passed, 1 skipped, 1 cảnh báo Starlette/httpx cũ (118.10s). Không còn conflict markers, git diff --check đạt. Stage các file resolve/liên quan; giữ merge chờ người dùng commit/push và giữ nguyên stash settings.
+### 2026-11-10 — CK-012/013/014 — Start: đồng bộ kết quả với GIRA_UIDESIGN
+
+- Đối chiếu UI tham chiếu với BE Sprint 2 và dashboard VSIX 0.2.1. Giữ thay đổi chưa commit; bổ sung dữ liệu có nguồn từ snapshot Git và trạng thái thực, không tạo điểm ML/tiến độ giả. Bộ thiết kế cũ tại `D:\CAPSTONE\GIRA_Tai_lieu_2026-10-12_da_sua` không có trong workspace hiện tại; dùng contract/code/tests và tài liệu UI người dùng cung cấp để giới hạn phạm vi.
+- Dự kiến thêm route đọc source của file thuộc scan hoàn tất theo blob ID đã lưu, nối extension host và bảng Inspection; kiểm auth, snapshot, đường dẫn, giới hạn dung lượng và regression.
+
+### 2026-11-10 — CK-012/013/014 — Progress/Stop: dashboard UI 0.2.2 và BE snapshot source
+
+- BE: thêm route auth `/api/v1/scans/{scan_id}/source?path=...`, chỉ đọc blob của file trong scan hoàn tất, giới hạn preview 256 KiB, trả scan ID/SHA/blob ID. Sửa nhánh `BLOB_TOO_LARGE` thiếu `executable_loc` gây KeyError.
+- Extension: host giữ token ngoài webview, chỉ cho yêu cầu source thuộc file của báo cáo đang mở và kiểm scan ID/SHA trước khi gửi nội dung. Dashboard có 5 tab Setup, Progress, Analysis Report, Code & Inspection, Diagnostics; sắp xếp theo churn/complexity thực, hiển thị missing flags/warnings, không điền điểm risk hoặc tiến độ giả.
+- Kiểm chứng: `backend/tests/test_sprint2.py` 19 pass; `backend/tests/test_sprint2_integration.py` 3 pass sau khi cập nhật test snapshot v3 theo schema generator có sẵn; `npm --prefix extension test` 37 pass; `npm --prefix frontend run build:extension` pass; `git diff --check` pass. Lần chạy sandbox đầu bị chặn temp/loopback, đã chạy lại ở môi trường phù hợp. Graphify update hoàn tất.
+- Đóng gói VSIX 0.2.2 trong `D:\CAPSTONE\outputs\gira-0.2.2-ui-connected.vsix`; chưa nghiệm thu UI thủ công trên VS Code, chưa cài trên máy khác, chưa commit/push. CK vẫn mở; các trường ML/cognitive complexity/test coverage của mẫu UI chưa có dữ liệu BE kiểm chứng nên không hiển thị như kết quả thật.
+
+### 2026-11-10 — CK-011/020 — Start: trạng thái GIRA trên VS Code Status Bar
+
+- Người dùng muốn hiện thanh dưới ảnh UI tham chiếu. Code hiện không tạo `StatusBarItem`; thêm mục GIRA và kết nối BE trên thanh trạng thái VS Code với health/token thật, không ghi “Connected” khi chưa kiểm chứng. Giữ các thay đổi chưa commit và đóng VSIX bản mới.
+
+### 2026-11-10 — CK-011/020 — Stop: Status Bar 0.2.3
+
+- `extension/src/status.ts` tạo hai StatusBarItem ở góc trái, cập nhật GIRA khi quét và kiểm tra `/api/v1/health` bằng token SecretStorage mỗi 15 giây. Phân biệt thiếu/sai token, mất kết nối, sai engine, demo và kết nối đã xác minh. Nút mở dashboard; nhánh Git/màu nền do VS Code quản lý.
+- Test Extension 38 pass, gồm trạng thái kết nối/token/offline mới; compile TypeScript pass; `git diff --check` pass; graphify update xong. Đóng `D:\CAPSTONE\outputs\gira-0.2.3-status-connected.vsix` SHA-256 `F4DB0965C28E0D1DC9D9CEE2B84AA95544CBE10A48E3B53A62A8B32EC6E3B59D`.
+- Chưa cài thử bằng UI VS Code hoặc nghiệm thu trên máy khác; CK-020 vẫn mở. Không commit/push.
+
+### 2026-11-10 — CK-011/012/020 — Start: màn hình Inspector theo UI tham chiếu
+
+- Người dùng xác nhận muốn toàn bộ webview GIRA Inspector như ảnh Setup & Scan, không chỉ Status Bar. Thiết kế-to-code: BE hiện có health/repository/scan/result và warning nhưng chưa trả nhánh Git, shallow flag cho màn hình trước scan; extension host chỉ gửi workspace; React Setup còn tối giản. Sẽ bổ sung metadata repo dạng additive và cầu nối host, thiết kế lại Setup/sidebar/diagnostics theo ảnh. Ảnh có XGBoost, cache hit, fault simulator và số đo giả; BE hiện không có các dữ liệu đó, nên dùng trạng thái thực hoặc ghi chưa hỗ trợ. Không đổi feature schema, kết quả ML hay lịch Sprint.
+
+### 2026-11-10 — CK-011/012/020 — Stop: GIRA Inspector 0.2.4
+
+- BE `/repository` trả thêm branch, shallow; `/health` trả pilot_model_enabled. Đây là metadata additive, không đổi scan/result schema. React Setup theo bố cục ảnh: workspace, revision, scope/pipeline, nút Scan, cảnh báo; sidebar VS Code thật có 5 module và trạng thái từ scan. Extension host lấy repository metadata bằng token SecretStorage, gửi webview dữ liệu không có token và điều hướng sidebar → editor.
+- Kiểm chứng: `backend/tests/test_sprint2.py` 19 pass; `backend/tests/test_sprint2_integration.py` 3 pass; `npm --prefix extension test` 39 pass (gồm test sidebar/context mới); `npm --prefix frontend run build:extension` pass; `git diff --check` pass; graphify update xong. VSIX `D:\CAPSTONE\outputs\gira-0.2.4-inspector.vsix` SHA-256 `F10683B254B625384A04329051443BCF235C17AF4BAD93DD07B3B56957924DBB`, ZIP hợp lệ và có dashboard/sidebar/status compiled.
+- `code.cmd --install-extension ... --force` thành công; `code.cmd --list-extensions --show-versions` xác nhận `gira-c1se74.gira@0.2.4`. Cần Reload Window để cửa sổ đang mở nạp phiên bản mới. Chưa kiểm trực quan trong VS Code sau reload hoặc trên máy thứ hai; CK-020 vẫn mở. Không commit/push.

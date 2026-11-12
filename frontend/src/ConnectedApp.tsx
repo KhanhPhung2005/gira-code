@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from 'react';
+import { Activity, AlertTriangle, FileCode2, RefreshCw, XCircle } from 'lucide-react';
+import { InspectorSetup, type RepositoryState } from './InspectorSetup';
+
+type FileRow = {
+  path: string; added_lines: number | null; deleted_lines: number | null;
+  churn: number | null; touching_commits: number | null; contributor_count: number | null;
+  loc?: number | null; relative_churn?: number | null; max_complexity?: number | null;
+  function_count?: number | null; function_analysis_status?: string;
+  missing_flags?: Record<string, string>; risk_score: null;
+};
+type FunctionRow = { file_path: string; qualified_name: string; start_line: number;
+  end_line: number; raw_complexity: number | null; priority_percentile: number | null;
+  function_policy_version?: string; eligibility?: string; reason?: string | null };
+type ScanResult = { scan_id: string; revision: string; full_commit_hash: string;
+  feature_schema_version?: string; result_schema_version?: string; snapshot_timestamp?: number;
+  history_complete?: boolean; function_analysis?: { function_analysis_status: string; reason?: string | null;
+    parsed_files: number; failed_files: number; skipped_files: number; total_functions: number };
+  files: FileRow[]; functions?: FunctionRow[];
+  warnings: Array<{ code?: string; message: string; file_path?: string | null; next_action?: string | null }>;
+  pilot_scores?: Record<string, number>; demo?: boolean; workspace_path?: string };
+type HostMessage =
+  | { command: 'workspace'; path: string }
+  | { command: 'navigate'; tab: string }
+  | { command: 'repository'; status: RepositoryState['status']; workspacePath?: string; endpoint?: string;
+      rootPath?: string; branch?: string | null; fullCommitHash?: string; shallow?: boolean;
+      configuration?: RepositoryState['configuration']; warnings?: RepositoryState['warnings']; pilotModelEnabled?: boolean }
+  | { command: 'scanning'; revision: string }
+  | { command: 'progress'; message: string; percent: number | null }
+  | { command: 'result'; result: ScanResult }
+  | { command: 'source'; scanId: string; path: string; content: string }
+  | { command: 'sourceError'; scanId: string; path: string; message: string }
+  | { command: 'error'; message: string };
+type Host = { postMessage(message: unknown): void };
+declare global { interface Window { acquireVsCodeApi?: () => Host } }
+const host = window.acquireVsCodeApi?.();
+const metric = (value: number | null | undefined) => value == null ? '—' : value.toLocaleString();
+
+export function ConnectedApp() {
+  const [tab, setTab] = useState<'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics'>('setup');
+  const [workspace, setWorkspace] = useState('');
+  const [revision, setRevision] = useState('HEAD');
+  const [scanning, setScanning] = useState(false);
+  const [progress, setProgress] = useState<string>('Chưa bắt đầu quét.');
+  const [percent, setPercent] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<ScanResult | null>(null);
+  const [repository, setRepository] = useState<RepositoryState | null>(null);
+  const [selectedPath, setSelectedPath] = useState('');
+  const [source, setSource] = useState('');
+  const [sourceError, setSourceError] = useState('');
+  const selectedPathRef = useRef('');
+  const scanIdRef = useRef('');
+
+  useEffect(() => {
+    const receive = (event: MessageEvent<HostMessage>) => {
+      const message = event.data;
+      if (!message || typeof message.command !== 'string') { return; }
+      if (message.command === 'workspace') { setWorkspace(message.path); }
+      if (message.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics'].includes(message.tab)) {
+        setTab(message.tab as 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics');
+      }
+      if (message.command === 'repository') {
+        setRepository(message);
+        if (message.workspacePath) { setWorkspace(message.workspacePath); }
+      }
+      if (message.command === 'scanning') {
+        setScanning(true); setError(''); setProgress('Đang kết nối backend…');
+        setPercent(null); setTab('progress');
+      }
+      if (message.command === 'progress') { setProgress(message.message); setPercent(message.percent); }
+      if (message.command === 'result') {
+        setScanning(false); setError(''); setResult(message.result); setPercent(100); setTab('report');
+        scanIdRef.current = message.result.scan_id;
+        selectedPathRef.current = ''; setSelectedPath(''); setSource(''); setSourceError('');
+        if (message.result.workspace_path) { setWorkspace(message.result.workspace_path); }
+      }
+      if (message.command === 'source' && message.scanId === scanIdRef.current && message.path === selectedPathRef.current) { setSource(message.content); setSourceError(''); }
+      if (message.command === 'sourceError' && message.scanId === scanIdRef.current && message.path === selectedPathRef.current) { setSourceError(message.message); setSource(''); }
+      if (message.command === 'error') { setScanning(false); setError(message.message); setTab('progress'); }
+    };
+    window.addEventListener('message', receive);
+    host?.postMessage({ command: 'ready' });
+    return () => window.removeEventListener('message', receive);
+  }, []);
+
+  const scan = () => {
+    if (!host) { setError('Mở giao diện này bên trong VS Code extension.'); return; }
+    if (!revision.trim()) { setError('Nhập revision hoặc commit SHA.'); return; }
+    host.postMessage({ command: 'scan', revision: revision.trim() });
+  };
+  const openFile = (path: string, line = 1) => host?.postMessage({ command: 'openFile', path, line });
+  const inspect = (path: string) => {
+    selectedPathRef.current = path;
+    setSelectedPath(path); setSource(''); setSourceError('Đang tải mã nguồn tại commit đã quét…');
+    setTab('inspection'); host?.postMessage({ command: 'source', path });
+  };
+  const files = result?.files ?? [];
+  const functions = result?.functions ?? [];
+  const rankedFiles = [...files].sort((a, b) => (b.churn ?? -1) - (a.churn ?? -1) || a.path.localeCompare(b.path));
+  const rankedFunctions = [...functions].sort((a, b) => (b.raw_complexity ?? -1) - (a.raw_complexity ?? -1) || a.file_path.localeCompare(b.file_path));
+  const selectedFile = files.find(file => file.path === selectedPath);
+  const selectedFunctions = functions.filter(fn => fn.file_path === selectedPath);
+  const totalChurn = files.reduce((sum, file) => sum + (file.churn ?? 0), 0);
+  const hasPilot = !!result?.pilot_scores;
+
+  const nav = [
+    ['setup', '1. Setup & Scan', repository?.status === 'ready' ? 'READY' : 'CONFIG'],
+    ['progress', '2. Scan Progress', scanning ? 'RUNNING' : result ? 'DONE' : '—'],
+    ['report', '3. Analysis Report', result ? `${files.length} FILES` : '—'],
+    ['inspection', '4. Code & Inspection', result ? `${functions.length} FUNCS` : '—'],
+    ['diagnostics', '5. Diagnostics & Warnings', `${(result?.warnings.length ?? repository?.warnings?.length ?? 0)} ISSUES`],
+  ] as const;
+
+  return <div className="inspector-shell min-h-screen bg-[#0b0c0e] text-slate-200 text-xs">
+    <div className="flex min-h-screen">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex flex-wrap items-center gap-2 border-b border-[#303640] bg-[#111317] px-3 py-2 text-[11px]">
+          <span className="bg-[#087dcc] px-2 py-1 font-bold uppercase tracking-wider text-white">◎ GIRA DEFECT INTELLIGENCE</span>
+          <span className="text-slate-400">▣ Backend local {repository?.endpoint ?? '127.0.0.1:8765'}</span>
+          <span className={repository?.status === 'ready' ? 'text-emerald-400' : 'text-amber-300'}>● {repository?.status === 'ready' ? 'Đã kết nối' : repository?.status === 'missing_token' ? 'Cần token' : 'Chưa kết nối'}</span>
+          <span className="ml-auto text-slate-500">Git snapshot · Python AST</span>
+        </header>
+        <nav className="flex flex-wrap gap-1 border-b border-[#303640] bg-[#111317] p-1 md:hidden">
+          {nav.map(([key, label]) => <button key={key} onClick={() => setTab(key)}
+            className={tab === key ? 'bg-[#087dcc] px-2 py-1 text-white' : 'px-2 py-1 text-slate-400'}>{label}</button>)}
+        </nav>
+        <main className="flex-1 min-w-0 p-2 md:p-3 space-y-3">
+        {tab === 'setup' && <InspectorSetup workspace={workspace} revision={revision} onRevision={setRevision}
+          onScan={scan} onToken={() => host?.postMessage({ command: 'setToken' })} scanning={scanning}
+          repository={repository} resultFiles={result ? files.length : null} resultWarnings={result?.warnings ?? []} />}
+        {tab === 'progress' && <section className="gira-card space-y-4">
+          <div className="flex items-center gap-2 text-sky-300"><Activity className="w-5 h-5" /><h2 className="font-semibold">Scan Progress</h2></div>
+          <p className="text-sm">{progress}</p>
+          {percent != null && <div className="h-2 bg-slate-800 rounded"><div className="h-full bg-sky-500 rounded" style={{ width: `${percent}%` }} /></div>}
+          {error && <div className="p-3 rounded border border-rose-700 bg-rose-950/30 text-rose-200 text-sm flex gap-2"><XCircle className="w-4 h-4 shrink-0" />{error}</div>}
+          {scanning && <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'cancel' })}>Dừng chờ kết quả</button>}
+          {!scanning && <button className="btn-secondary" onClick={() => setTab('setup')}>Quay lại Setup</button>}
+        </section>}
+        {tab === 'report' && (result ? <>
+          <section className="gira-card space-y-3">
+            <div className="flex items-center justify-between gap-2"><h2 className="font-semibold text-lg">Kết quả phân tích</h2>
+              <button className="btn-secondary text-xs" onClick={() => setTab('setup')}><RefreshCw className="w-3 h-3" /> Quét lại</button></div>
+            <div className="flex flex-wrap gap-2 text-xs"><span className="badge badge-blue">{result.demo ? 'DỮ LIỆU MẪU' : 'GIT THẬT'}</span>
+              <span className="badge badge-yellow">Chưa có risk score chính thức</span>
+              {hasPilot && <span className="badge badge-yellow">Pilot ML chưa kiểm định</span>}</div>
+            <p className="font-mono text-xs break-all">Commit: {result.full_commit_hash}</p>
+            <p className="text-xs text-slate-400">Revision: {result.revision} · Schema: {result.feature_schema_version ?? 'Git prototype'} · {files.length} file · {functions.length} hàm · {metric(totalChurn)} dòng churn</p>
+            {result.snapshot_timestamp && <p className="text-xs text-slate-400">Snapshot: {new Date(result.snapshot_timestamp * 1000).toLocaleString('vi-VN')}</p>}
+            {result.function_analysis && <p className="text-xs text-slate-400">Phân tích hàm: {result.function_analysis.function_analysis_status} · {result.function_analysis.parsed_files} file thành công · {result.function_analysis.failed_files} lỗi · {result.function_analysis.skipped_files} bỏ qua</p>}
+            {result.history_complete === false && <p className="text-xs text-amber-300">Lịch sử Git chưa đầy đủ; một số metric lịch sử có thể thiếu.</p>}
+            {result.warnings.map((warning, index) => <p key={index} className="text-xs text-amber-200 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{warning.file_path ? `${warning.file_path}: ` : ''}{warning.message}</p>)}
+          </section>
+          <section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-1 flex gap-2"><FileCode2 className="w-4 h-4 text-sky-400" /> Xếp hạng file theo churn</h3>
+            <p className="text-xs text-slate-400 mb-3">Churn là số dòng thêm + xóa trong lịch sử đã phân tích; không phải xác suất lỗi.</p>
+            <table className="gira-table w-full"><thead><tr><th>File</th><th>Added</th><th>Deleted</th><th>Churn</th><th>Commits</th><th>Authors</th><th>LOC</th>{hasPilot && <th>Pilot score</th>}<th>Chi tiết</th></tr></thead>
+              <tbody>{rankedFiles.map(file => <tr key={file.path}><td className="font-mono text-xs">{file.path}</td>
+                <td>{metric(file.added_lines)}</td><td>{metric(file.deleted_lines)}</td><td>{metric(file.churn)}</td><td>{metric(file.touching_commits)}</td><td>{metric(file.contributor_count)}</td><td>{metric(file.loc)}</td>
+                {hasPilot && <td>{result.pilot_scores?.[file.path]?.toFixed(3) ?? '—'}</td>}<td><button className="text-sky-300" onClick={() => inspect(file.path)}>Inspect</button></td></tr>)}</tbody></table>
+            {!files.length && <p className="text-xs text-slate-400 mt-3">Không có file Python trong kết quả.</p>}
+          </section>
+          <section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-1">Hàm cần xem theo độ phức tạp thô</h3>
+            <p className="text-xs text-slate-400 mb-3">Chỉ số AST theo policy của BE; priority percentile chưa có thì để trống.</p>
+            <table className="gira-table w-full"><thead><tr><th>File</th><th>Hàm</th><th>Dòng</th><th>Complexity</th><th>Priority</th><th>Chi tiết</th></tr></thead>
+              <tbody>{rankedFunctions.map((fn, index) => <tr key={`${fn.file_path}:${fn.qualified_name}:${index}`}><td className="font-mono text-xs">{fn.file_path}</td>
+                <td>{fn.qualified_name}</td><td>{fn.start_line}–{fn.end_line}</td><td>{metric(fn.raw_complexity)}</td>
+                <td>{fn.priority_percentile == null ? '—' : `${(fn.priority_percentile * 100).toFixed(1)}%`}</td>
+                <td><button className="text-sky-300" onClick={() => inspect(fn.file_path)}>Inspect</button></td></tr>)}</tbody></table>
+            {!functions.length && <p className="text-xs text-slate-400 mt-3">Không có kết quả phân tích hàm.</p>}
+          </section>
+        </> : <section className="gira-card text-sm text-slate-400">Chưa có kết quả quét thật. Mở Setup & Scan để bắt đầu.</section>)}
+        {tab === 'inspection' && (result ? <div className="space-y-4">
+          <section className="gira-card"><h2 className="font-semibold mb-3">Code & Inspection · commit {result.full_commit_hash.slice(0, 12)}</h2>
+            <div className="flex flex-wrap gap-2">{rankedFiles.map(file => <button key={file.path} className={file.path === selectedPath ? 'badge badge-blue' : 'btn-secondary'} onClick={() => inspect(file.path)}>{file.path}</button>)}</div>
+            {!files.length && <p className="text-sm text-slate-400">Không có file Python để xem.</p>}
+          </section>
+          {selectedFile && <><section className="gira-card space-y-2"><h3 className="font-mono text-sky-300 break-all">{selectedFile.path}</h3>
+            <p className="text-xs text-slate-400">LOC {metric(selectedFile.loc)} · {metric(selectedFile.function_count)} hàm · complexity lớn nhất {metric(selectedFile.max_complexity)} · trạng thái {selectedFile.function_analysis_status ?? '—'}</p>
+            <p className="text-xs text-slate-400">Churn {metric(selectedFile.churn)} · {metric(selectedFile.touching_commits)} commit · {metric(selectedFile.contributor_count)} tác giả</p>
+            {Object.entries(selectedFile.missing_flags ?? {}).map(([name, reason]) => <p key={name} className="text-xs text-amber-300">{name}: {reason}</p>)}
+          </section><section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-2">Hàm trong file</h3>
+            <table className="gira-table"><thead><tr><th>Hàm</th><th>Dòng</th><th>Complexity</th><th>Policy</th><th>Editor</th></tr></thead><tbody>{selectedFunctions.map((fn, index) => <tr key={`${fn.qualified_name}:${index}`}><td>{fn.qualified_name}</td><td>{fn.start_line}–{fn.end_line}</td><td>{metric(fn.raw_complexity)}</td><td>{fn.function_policy_version ?? '—'}</td><td><button className="text-sky-300" onClick={() => openFile(fn.file_path, fn.start_line)}>Mở</button></td></tr>)}</tbody></table>
+            {!selectedFunctions.length && <p className="text-xs text-slate-400 mt-2">Không có hàm được trích xuất trong file này.</p>}
+          </section><section className="gira-card"><h3 className="font-semibold mb-1">Mã nguồn tại commit đã quét</h3>
+            <p className="text-xs text-slate-400 mb-3">Nút Mở dùng file hiện tại trong workspace; nội dung có thể khác snapshot.</p>
+            {sourceError && <p className="text-xs text-amber-300">{sourceError}</p>}
+            {source && <pre className="text-xs leading-5 overflow-auto max-h-[560px] bg-slate-950 p-3 rounded"><code>{source.split('\n').map((line, index) => `${index + 1}: ${line}`).join('\n')}</code></pre>}
+          </section></>}
+        </div> : <section className="gira-card text-sm text-slate-400">Quét repository trước khi xem mã nguồn.</section>)}
+        {tab === 'diagnostics' && <div className="space-y-4"><section className="gira-card space-y-2"><h2 className="font-semibold">Diagnostics</h2>
+          <p className="text-sm">Workspace: <span className="font-mono break-all">{workspace || 'Chưa mở'}</span></p>
+          <p className="text-sm">Backend: {error ? 'Có lỗi kết nối/quét' : result ? 'Đã nhận kết quả quét' : 'Chưa kiểm tra'}</p>
+          <p className="text-sm">Report schema: {result?.result_schema_version ?? '—'} · Feature schema: {result?.feature_schema_version ?? '—'}</p>
+          <p className="text-sm">History: {result ? result.history_complete === false ? 'Không đầy đủ' : 'Đầy đủ theo báo cáo' : '—'}</p>
+          {error && <p className="text-sm text-rose-300">{error}</p>}
+          <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'setToken' })}>Cập nhật session token</button>
+        </section>{result?.warnings.map((warning, index) => <section key={index} className="gira-card text-sm"><p className="text-amber-300">{warning.code ?? 'WARNING'} {warning.file_path ? `· ${warning.file_path}` : ''}</p><p>{warning.message}</p>{warning.next_action && <p className="text-slate-400">{warning.next_action}</p>}</section>)}</div>}
+      </main>
+    </div>
+    </div>
+  </div>;
+}
