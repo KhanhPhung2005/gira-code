@@ -37,13 +37,23 @@ export function activate(context: vscode.ExtensionContext): void {
     if (scanning) { void vscode.window.showInformationMessage('GIRA: Một lượt quét đang chạy.'); return; }
     scanning = true;
     try {
+      const source = await vscode.window.showQuickPick(['Workspace local', 'GitHub URL'], { title: 'GIRA: Chọn nguồn quét' });
+      if (!source) { return; }
+      let githubUrl: string | undefined;
+      if (source === 'GitHub URL') {
+        githubUrl = await vscode.window.showInputBox({ title: 'GIRA: Scan GitHub', prompt: 'URL repo public, ví dụ https://github.com/pallets/jinja', ignoreFocusOut: true,
+          validateInput: value => /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+\/?$/.test(value.trim()) ? undefined : 'Nhập URL https://github.com/owner/repo.' });
+        if (!githubUrl) { return; }
+        githubUrl = githubUrl.trim();
+      }
       const folders = vscode.workspace.workspaceFolders;
-      if (!folders?.length) { void vscode.window.showWarningMessage('GIRA: Hãy mở thư mục Git root trước khi chạy Scan.'); return; }
-      const folder = folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick({ placeHolder: 'Chọn repository cần quét' });
-      if (!folder) { return; }
-      const config = vscode.workspace.getConfiguration('gira', folder.uri);
-      const stub = config.get<string>('mode', 'service') === 'stub';
-      if (!stub && (!vscode.workspace.isTrusted || folder.uri.scheme !== 'file')) {
+      if (!githubUrl && !folders?.length) { void vscode.window.showWarningMessage('GIRA: Hãy mở thư mục Git root trước khi chạy Scan.'); return; }
+      const folder = githubUrl ? undefined : folders?.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick({ placeHolder: 'Chọn repository cần quét' });
+      if (!githubUrl && !folder) { return; }
+      const name = githubUrl ? githubUrl.replace('https://github.com/', '') : folder!.name;
+      const config = vscode.workspace.getConfiguration('gira', folder?.uri);
+      const stub = !githubUrl && config.get<string>('mode', 'service') === 'stub';
+      if (!stub && (!vscode.workspace.isTrusted || (folder && folder.uri.scheme !== 'file'))) {
         void vscode.window.showWarningMessage('GIRA: Quét thật cần workspace local đã được tin cậy.'); return;
       }
       const endpoint = stub ? '' : normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765'));
@@ -71,11 +81,11 @@ export function activate(context: vscode.ExtensionContext): void {
             if (!['success', 'empty', 'failure'].includes(scenario)) { throw new ServiceError('INVALID_CONFIG'); }
             return await scanStub(join(context.extensionPath, 'fixtures'), scenario, status => update(progressMessage(status), status.progress_percent));
           }
-          return await scanService({ endpoint, token,
+          return await scanService({ endpoint, token, githubUrl,
             apiVersion: config.get<'v1' | 'v2'>('apiVersion', 'v1'),
             requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
-            scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
-          }, folder.uri.fsPath, config.get<string>('revision', 'HEAD'),
+            scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000) + (githubUrl ? 100000 : 0), pollIntervalMs: 750,
+          }, folder?.uri.fsPath ?? '', config.get<string>('revision', 'HEAD'),
           event => update(event.message, event.status?.progress_percent), controller.signal);
         } finally { listener.dispose(); }
       });
@@ -83,9 +93,9 @@ export function activate(context: vscode.ExtensionContext): void {
         panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Báo cáo', vscode.ViewColumn.One, { enableScripts: false, localResourceRoots: [] });
         panel.onDidDispose(() => { panel = undefined; previous = undefined; }, undefined, context.subscriptions);
       }
-      previous = { result, name: folder.name, stub };
+      previous = { result, name, stub };
       panel.title = stub ? 'GIRA — Kết quả giả lập' : 'GIRA — Kết quả Git';
-      panel.webview.html = renderReport(result, folder.name, stub);
+      panel.webview.html = renderReport(result, name, stub);
       panel.reveal();
     } catch (error) {
       const message = explainError(error);

@@ -78,3 +78,18 @@ Kiểm thử UI thủ công: mở Scan thật, kiểm tra bảng file/commit, ch
 Nhật ký từng đợt code và kết quả: `docs/GIRA_WORKLOG.md`.
 
 Tham khảo API SecretStorage/cancellation của [VS Code](https://code.visualstudio.com/api/references/vscode-api).
+
+## Quét từ URL GitHub
+
+Chạy backend Sprint 2 có session token như hướng dẫn ở trên. Trong VS Code, chạy
+GIRA: Scan, chọn GitHub URL, dán URL repo public dạng
+https://github.com/pallets/jinja và nhấn Enter.
+
+Backend tải toàn bộ lịch sử vào thư mục github cạnh SQLite của dịch vụ.
+Mỗi lượt nhập URL tạo một bản tải riêng để chốt HEAD hiện tại. Bộ quét đọc Git blobs
+và không chạy mã của repo đích. Kết quả vẫn có SHA, feature và danh sách function.
+
+Bản này hỗ trợ GitHub public qua HTTPS. Thời hạn tải là 90 giây; extension dành thêm
+100 giây cho bước nhập URL trước thời hạn quét được cấu hình. Bấm Cancel dừng chờ ở
+extension; tác vụ backend đã bắt đầu có thể tiếp tục tới thời hạn. Các bản tải được
+giữ trên máy backend để truy vết và có thể dọn khi đã dừng dịch vụ.

@@ -3,11 +3,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ScanResult, ScanStatus, FunctionAnalysis, FunctionResult } from './stub';
 
 export class ServiceError extends Error {
-  constructor(public readonly code: string) { super(code); }
+  constructor(public readonly code: string, public readonly context?: string) { super(code); }
 }
 export function explainError(error: unknown): string {
   const code = error instanceof ServiceError ? error.code : 'CONNECTION_FAILED';
   const messages: Record<string, string> = {
+    GITHUB_IMPORT_UNAVAILABLE: 'Backend đang chạy chưa cung cấp API nhập GitHub. Khởi động lại backend.sprint2_api từ thư mục gira-code đã cập nhật.',
+    GITHUB_URL_INVALID: 'Nhập URL https://github.com/owner/repo.',
+    GITHUB_IMPORT_FAILED: 'Không tải được repo public từ GitHub. Kiểm tra URL, mạng và Git trên máy backend.',
     RESCAN_REQUIRED: 'Báo cáo dùng phiên bản cũ. Hãy chạy Scan mới.',
     INVALID_CURSOR: 'Trang function không còn hợp lệ. Hãy chạy Scan để tải lại báo cáo.',
     TOKEN_INVALID: 'Token không hợp lệ. Chạy GIRA: Set Session Token rồi nhập token của backend.',
@@ -31,7 +34,8 @@ export function explainError(error: unknown): string {
     FILE_LIMIT: 'Số file Python vượt giới hạn cấu hình.',
     GIT_READ_FAILED: 'Không đọc được Git object/lịch sử. Kiểm tra repository có đầy đủ dữ liệu.',
   };
-  return messages[code] ?? 'Backend trả lỗi. Kiểm tra dịch vụ và thử lại.';
+  const message = messages[code] ?? 'Backend trả lỗi. Kiểm tra dịch vụ và thử lại.';
+  return error instanceof ServiceError && error.context ? message + ' [' + error.context + ']' : message;
 }
 export function normalizeEndpoint(value: string): string {
   try {
@@ -72,7 +76,7 @@ export function parseResult(value: unknown, id: string, repositoryId: string, ha
 }
 export interface ClientOptions {
   endpoint: string; token: string; requestTimeoutMs: number; scanTimeoutMs: number; pollIntervalMs: number;
-  apiVersion?: 'v1' | 'v2';
+  apiVersion?: 'v1' | 'v2'; githubUrl?: string;
 }
 export function parseSprint2Result(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
   requireValid(object(value) && value.result_schema_version === 'git-report-s2-v2' && value.feature_schema_version === 'file-python-s2-v2' &&
@@ -105,7 +109,7 @@ export async function scanService(options: ClientOptions, workspacePath: string,
   const endpoint = normalizeEndpoint(options.endpoint);
   const version = options.apiVersion ?? 'v1';
   if (!['v1', 'v2'].includes(version)) { throw new ServiceError('INVALID_CONFIG'); }
-  const prefix = `/api/${version}`;
+  let prefix = `/api/${version}`;
   if (![options.requestTimeoutMs, options.scanTimeoutMs, options.pollIntervalMs].every(v => Number.isFinite(v) && v > 0 && v <= 2147483647)) {
     throw new ServiceError('INVALID_CONFIG');
   }
@@ -114,21 +118,25 @@ export async function scanService(options: ClientOptions, workspacePath: string,
   signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) { abort(); }
   const deadline = setTimeout(() => controller.abort(new ServiceError('SCAN_TIMEOUT')), options.scanTimeoutMs);
-  async function request(route: string, body?: unknown): Promise<any> {
+  async function request(route: string, body?: unknown, timeoutMs = options.requestTimeoutMs): Promise<any> {
     controller.signal.throwIfAborted();
     const current = new AbortController();
     const stop = () => current.abort(controller.signal.reason);
     controller.signal.addEventListener('abort', stop, { once: true });
-    const timer = setTimeout(() => current.abort(new ServiceError('REQUEST_TIMEOUT')), options.requestTimeoutMs);
+    const timer = setTimeout(() => current.abort(new ServiceError('REQUEST_TIMEOUT')), timeoutMs);
     try {
       const response = await fetch(endpoint + route, {
         method: body ? 'POST' : 'GET', redirect: 'error', signal: current.signal,
         headers: { Authorization: `Bearer ${options.token}`, 'Content-Type': 'application/json' },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
-      const data: unknown = await response.json().catch(() => { throw new ServiceError('INVALID_RESPONSE'); });
+      const context = `${response.status} ${route.split('?')[0]}`;
+      if (route === '/api/v1/github/repositories' && [404, 405].includes(response.status)) {
+        throw new ServiceError('GITHUB_IMPORT_UNAVAILABLE', context);
+      }
+      const data: unknown = await response.json().catch(() => { throw new ServiceError('INVALID_RESPONSE', context + '; expected JSON'); });
       if (!response.ok) {
-        throw new ServiceError(object(data) && object(data.error) && typeof data.error.code === 'string' ? data.error.code : 'INVALID_RESPONSE');
+        throw new ServiceError(object(data) && object(data.error) && typeof data.error.code === 'string' ? data.error.code : 'INVALID_RESPONSE', context);
       }
       return data;
     } catch (error) {
@@ -137,6 +145,14 @@ export async function scanService(options: ClientOptions, workspacePath: string,
     } finally { clearTimeout(timer); controller.signal.removeEventListener('abort', stop); }
   }
   try {
+    if (options.githubUrl) {
+      report({ message: 'Đang tải repository GitHub…' });
+      const imported = await request('/api/v1/github/repositories', { url: options.githubUrl }, 100000);
+      if (!(object(imported) && typeof imported.session_id === 'string' && /^[a-f0-9]{32}$/.test(imported.session_id))) {
+        throw new ServiceError('INVALID_RESPONSE', 'POST /api/v1/github/repositories; session_id must contain 32 hexadecimal characters');
+      }
+      prefix = `/github/${imported.session_id}/api/${version}`;
+    }
     report({ message: 'Đang kết nối backend…' });
     const health = await request(`${prefix}/health`);
     requireValid(health?.status === 'ready' && health.api_version === version && (health.engine_mode === 'git-python-sprint2' || (version === 'v1' && health.engine_mode === 'git-metrics-prototype')));
@@ -146,11 +162,13 @@ export async function scanService(options: ClientOptions, workspacePath: string,
     requireValid(object(repository) && uuid(repository.repository_id) && typeof repository.root_path === 'string');
     warnings(repository.warnings);
     for (const warning of repository.warnings) { report({ message: warning.message }); }
+    if (!options.githubUrl) {
     let selected: string, bound: string;
     try { [selected, bound] = await Promise.all([realpath(workspacePath), realpath(repository.root_path)]); }
     catch { throw new ServiceError('REPOSITORY_MISMATCH'); }
     if (process.platform === 'win32') { selected = selected.toLowerCase(); bound = bound.toLowerCase(); }
     if (selected !== bound) { throw new ServiceError('REPOSITORY_MISMATCH'); }
+    }
     report({ message: 'Repository hợp lệ. Đang kiểm tra revision và gửi yêu cầu…' });
     const accepted = await request(`${prefix}/scans`, { repository_id: repository.repository_id, revision,
       model_id: 'git-metrics-only', configuration_id: sprint2 ? 'python-sprint2-v2' : 'python-mvp-v1', reuse_completed: true });

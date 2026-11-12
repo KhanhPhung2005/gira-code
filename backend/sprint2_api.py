@@ -27,7 +27,7 @@ def default_database(repository):
     return base / 'GIRA' / 'sprint2' / f'{repository_identity(repository)}.sqlite3'
 
 
-def create_app(repository: Path, token: str, database: Path | None = None, config: ExtractionConfig | None = None):
+def create_app(repository: Path, token: str, database: Path | None = None, config: ExtractionConfig | None = None, *, github: bool = True):
     repository = Path(repository).resolve()
     config = config or ExtractionConfig()
     repository_id = repository_identity(repository)
@@ -54,7 +54,7 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
     def context(revision):
         reader = GitReader(repository, config)
         sha = reader.validate(revision)
-        dirty = bool(reader.run('status', '--porcelain'))
+        dirty = github and bool(reader.run('status', '--porcelain'))
         warnings = [warning('DIRTY_WORKING_TREE', 'Only the pinned commit is analyzed; uncommitted changes are excluded.')] if dirty else []
         if reader.run('rev-parse', 'HEAD').decode().strip() != sha:
             warnings.append(warning('WORKSPACE_REVISION_DIFFERS', 'The selected snapshot differs from workspace HEAD. Source line ranges refer to the selected snapshot.'))
@@ -75,7 +75,7 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
     @app.get('/api/v1/health')
     @app.get('/api/v2/health')
     def health(request: Request):
-        return dict(status='ready', api_version=request.url.path.split('/')[2], engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA)
+        return dict(status='ready', api_version=request.url.path.split('/api/')[1].split('/')[0], engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA)
 
     @app.get('/api/v1/repository')
     @app.get('/api/v2/repository')
@@ -113,7 +113,7 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
     @app.post('/api/v1/scans')
     @app.post('/api/v2/scans')
     def submit(body: Sprint2Request, background: BackgroundTasks, request: Request):
-        prefix = '/api/' + request.url.path.split('/')[2]
+        prefix = '/api/' + request.url.path.split('/api/')[1].split('/')[0]
         if body.repository_id != repository_id:
             return fail('REPOSITORY_MISMATCH', 'This service only scans its bound repository.')
         try:
@@ -149,7 +149,7 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
             return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
         if row['status']['status'] != 'completed':
             return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
-        if request.url.path.startswith('/api/v1/'):
+        if '/api/v1/' in request.url.path:
             if row['result']['extractor_version'] != EXTRACTOR_VERSION:
                 return fail('RESCAN_REQUIRED', 'Run a new scan to use the current function analysis contract.', 409)
             return public_result(row['result'])
@@ -173,6 +173,9 @@ def create_app(repository: Path, token: str, database: Path | None = None, confi
                 raise
             return fail('INVALID_CURSOR', 'Cursor is invalid or belongs to another report.', 422)
 
+    if github:
+        from backend.github_import import install_github_routes
+        install_github_routes(app, token, database.parent / "github", config, create_app)
     return app
 
 
