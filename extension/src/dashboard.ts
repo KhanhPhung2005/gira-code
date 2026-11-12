@@ -92,7 +92,7 @@ export class DashboardPanel {
 
   post(message: unknown): void { void this.panel.webview.postMessage(message); }
   navigate(tab: string): void { this.panel.reveal(); this.post({ command: 'navigate', tab }); }
-  result(result: unknown, root: vscode.Uri, access?: { endpoint: string; token: string }): void {
+  result(result: unknown, root: vscode.Uri | undefined, access?: { endpoint: string; token: string }): void {
     this.scannedRoot = root;
     this.lastResult = result;
     const report = result as { scan_id: string; full_commit_hash: string; files: Array<{ path: string }> };

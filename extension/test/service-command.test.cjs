@@ -15,6 +15,7 @@ test('service command stores token securely, uses workspace/revision, preserves 
     commands: { registerCommand: (id, callback) => { commands.set(id, callback); return { dispose() {} }; } },
     ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
     window: {
+      showQuickPick: async () => 'Workspace local',
       createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
       showInputBox: async options => { assert.equal(options.password, true); return 'test-secret'; },
       showInformationMessage: async message => infos.push(message),
@@ -52,6 +53,12 @@ test('service command stores token securely, uses workspace/revision, preserves 
   assert.match(infos.at(-1), /dừng chờ/);
   state = 'success'; await commands.get('gira.scan')();
   assert.doesNotMatch(panels[0].webview.html, /lượt quét trước/);
+  api.window.showQuickPick = async () => 'GitHub URL';
+  api.window.showInputBox = async () => 'https://github.com/pallets/jinja';
+  api.workspace.workspaceFolders = undefined;
+  await commands.get('gira.scan')();
+  assert.equal(calls.at(-1).options.githubUrl, 'https://github.com/pallets/jinja');
+  assert.equal(calls.at(-1).folder, '');
   api.workspace.isTrusted = false;
   const before = calls.length; await commands.get('gira.scan')(); assert.equal(calls.length, before);
 });

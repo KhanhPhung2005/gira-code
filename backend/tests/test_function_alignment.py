@@ -121,7 +121,7 @@ def test_evidence_contract_and_snapshots(repo, tmp_path):
         bad['items'][0]['evidence'][0][field] = value
         with pytest.raises(ValidationError):
             FunctionPageResponse.model_validate_json(json.dumps(bad))
-    for model, name in ((FunctionPageResponse, 'FunctionPageResponse-v1'), (ResultManifest, 'ResultManifest-v1')):
+    for model, name in ((FunctionPageResponse, 'FunctionPageResponse-v1'), (ResultManifest, 'ResultManifest-v4')):
         stored = Path(__file__).resolve().parents[1] / 'schemas' / f'{name}.schema.json'
         assert json.loads(stored.read_text(encoding='utf-8')) == model.model_json_schema()
 

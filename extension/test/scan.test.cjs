@@ -56,6 +56,7 @@ test('registered command handles no workspace, success, duplicate scans, failure
     workspace: { workspaceFolders: undefined, getConfiguration: () => ({ get: key => key === 'mode' ? 'stub' : scenario }) },
     ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
     window: {
+      showQuickPick: async () => 'Workspace local',
       createOutputChannel: () => ({ appendLine: line => logs.push(line), dispose() {} }),
       showWarningMessage: async message => warnings.push(message),
       showErrorMessage: async message => errors.push(message),

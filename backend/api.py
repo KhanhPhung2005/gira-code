@@ -31,8 +31,8 @@ def report_warning(code, path=None):
 
 
 def create_app(repository: Path, token: str, runner=scan, repository_id=DEFAULT_REPOSITORY_ID):
-    if not token:
-        raise ValueError("A nonempty session token is required")
+    if not token or not token.isascii() or any(ord(char) < 33 or ord(char) > 126 for char in token):
+        raise ValueError("GIRA_SESSION_TOKEN must contain visible ASCII characters without spaces. Generate a new token and update the extension.")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     jobs = {}
     repo = repository.resolve()
@@ -44,7 +44,8 @@ def create_app(repository: Path, token: str, runner=scan, repository_id=DEFAULT_
 
     @app.middleware("http")
     async def authorize(request: Request, call_next):
-        if not secrets.compare_digest(request.headers.get("authorization", ""), f"Bearer {token}"):
+        authorization = request.headers.get("authorization", "")
+        if not authorization.isascii() or not secrets.compare_digest(authorization, f"Bearer {token}"):
             return error("TOKEN_INVALID", "A valid session bearer token is required.", 401)
         return await call_next(request)
 
