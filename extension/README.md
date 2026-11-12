@@ -1,4 +1,19 @@
-> Cập nhật 30/10/2026: extension mặc định dùng API v1 của `backend.sprint2_api`. Sau `/result`, extension tải `/functions?limit=100` và các trang `next_cursor` trong extension host. Chạy `python -m backend.sprint2_api --repository <git-root>` với `GIRA_SESSION_TOKEN`. `gira.apiVersion=v2` chỉ dành cho tương thích cũ. Các hướng dẫn prototype phía dưới chỉ áp dụng khi chủ động chạy `backend.api`; client nhận diện prototype qua health.
+> Cập nhật 10/11/2026: VSIX 0.2.4 có GIRA Inspector trong sidebar và dashboard React nối với `backend.sprint2_api` qua extension host. Token chỉ lưu trong VS Code SecretStorage; webview không gọi BE trực tiếp. Scan mặc định lấy Git/Python metrics thật, function pages và, nếu BE bật `--pilot-model`, điểm pilot riêng có nhãn chưa kiểm định. `risk_score` chính thức vẫn để trống.
+
+## Chạy dashboard nối BE
+
+1. Mở Git root Python cần quét trong VS Code. Chạy BE tại cùng máy với `GIRA_SESSION_TOKEN` và `python -m backend.sprint2_api --repository <đúng-Git-root>`; nếu muốn xem điểm pilot, thêm `--pilot-model <đường-dẫn-joblib-đã-train>`.
+2. Cài `D:\CAPSTONE\outputs\gira-0.2.4-inspector.vsix` bằng Extensions → `...` → Install from VSIX. Khởi động lại cửa sổ VS Code nếu extension đang chạy bản cũ.
+3. Chọn biểu tượng GIRA ở Activity Bar → **Mở bảng điều khiển**. Nhập token qua nút **Nhập session token**, sau đó bấm **Quét repository**. Token phải là cùng giá trị BE dùng lúc khởi động.
+4. Dashboard hiển thị commit SHA, file metrics, hàm Python và cảnh báo từ BE. Nếu có pilot score, bảng ghi rõ đây là điểm thử chưa kiểm định. Bấm **Inspect** để xem mã nguồn của đúng commit đã quét.
+
+Thanh trạng thái dưới cùng của VS Code có `GIRA: Sẵn sàng` và `BE: ...`. BE chỉ hiện `Đã kết nối` sau khi health trả đúng engine với token đã lưu; trạng thái được kiểm lại mỗi 15 giây. Nếu không thấy thanh dưới cùng, bật **View → Appearance → Status Bar**. Màu thanh do VS Code/theme quyết định.
+
+Sidebar **GIRA Inspector** có 5 mục điều hướng như UI tham chiếu. Màn **Setup & Scan** trong editor lấy branch, SHA, shallow clone, exclusions và cảnh báo từ BE trước khi quét. Các con số demo về XGBoost/cache hit/fault simulator trong ảnh thiết kế không được đưa vào bản chạy thật khi chưa có nguồn dữ liệu tương ứng.
+
+Build lại từ source: `npm --prefix extension run compile`, `npm --prefix frontend run build:extension`, rồi `python tools/build_connected_vsix.py` từ repo root. Script ghi VSIX trong `../outputs/` và không sửa VSIX 0.2.0 gốc.
+
+Các bước prototype cũ bên dưới vẫn có thể dùng để thử giao diện báo cáo HTML; dashboard mới dùng API v1 của `backend.sprint2_api`.
 
 # GIRA extension — Sprint 2 (2.20 và 2.21)
 
@@ -53,6 +68,13 @@ Backend phải chạy cùng môi trường với extension host. Sprint này h�
 | `gira.stubScenario` | `success` | Chỉ cho stub: `success`, `empty`, `failure`. |
 
 ## Hành vi và giới hạn
+
+### Dashboard UI 0.2.2
+
+- Mở **GIRA: Mở Bảng Điều Khiển**, nhập token của `backend.sprint2_api`, rồi quét. Analysis Report xếp file theo churn và hàm theo độ phức tạp thô; cả hai là số liệu quan sát, không phải xác suất lỗi. Pilot ML, nếu bật, luôn có nhãn chưa kiểm định.
+- Tab **Code & Inspection** gọi `GET /api/v1/scans/{scan_id}/source?path=...` qua extension host. BE chỉ trả blob Python đã có trong scan hoàn tất, giới hạn 256 KiB, gắn scan ID và SHA; webview không nhận token. Nút **Mở** đưa tới file hiện tại trong VS Code, có thể khác commit đã quét.
+- **Diagnostics** hiển thị schema, trạng thái history và warnings của báo cáo. Backend hiện không cung cấp tiến độ chi tiết từng bước, cache hit, test coverage, hay điểm risk ML chính thức; giao diện không tạo những số đó.
+- Backend cần chạy `python -m backend.sprint2_api --repository <Git root>` cùng mã nguồn phiên bản này. Dùng `gira.apiVersion=v1` để có function pages và source preview.
 
 - Luồng API: health → repository → submit → polling status → result. Backend xác nhận revision khi submit.
 - So sánh Git root backend với đường dẫn workspace đã chuẩn hóa trước khi gửi scan; repository_id lấy từ dịch vụ.

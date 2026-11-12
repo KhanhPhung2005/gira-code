@@ -7,16 +7,38 @@ import tokenize
 from backend.sprint2_contracts import FUNCTION_POLICY
 
 
+def _executable_loc(source: str) -> int | None:
+    """Count source lines containing code tokens, excluding blank/comment-only lines."""
+    ignored = {
+        tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT,
+        tokenize.COMMENT, tokenize.ENDMARKER,
+    }
+    lines = set()
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type not in ignored:
+                lines.update(range(token.start[0], token.end[0] + 1))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return None
+    return len(lines)
+
+
 class Decisions(ast.NodeVisitor):
     def __init__(self):
         self.value = 1
 
-    def visit_FunctionDef(self, node):
-        pass  # nested scopes are measured independently
+    # Nested scopes are measured independently, not in the enclosing function.
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        pass
 
-    visit_AsyncFunctionDef = visit_FunctionDef
-    visit_ClassDef = visit_FunctionDef
-    visit_Lambda = visit_FunctionDef
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        pass
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        pass
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        pass
 
     def generic_visit(self, node):
         if isinstance(node, (ast.If, ast.IfExp, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.Assert)):
@@ -33,20 +55,26 @@ class Decisions(ast.NodeVisitor):
 
 def analyze_source(raw: bytes, path: str, sha: str) -> dict:
     if b'\x00' in raw:
-        return {'loc': None, 'functions': [], 'reason': 'BINARY_SOURCE', 'status': 'skipped'}
+        return {'loc': None, 'executable_loc': None, 'executable_loc_reason': 'BINARY_SOURCE',
+                'functions': [], 'reason': 'BINARY_SOURCE', 'status': 'skipped'}
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
         source = raw.decode(encoding)
     except (UnicodeError, SyntaxError, LookupError):
-        return {'loc': None, 'functions': [], 'reason': 'SOURCE_ENCODING', 'status': 'skipped'}
+        return {'loc': None, 'executable_loc': None, 'executable_loc_reason': 'SOURCE_ENCODING',
+                'functions': [], 'reason': 'SOURCE_ENCODING', 'status': 'skipped'}
     loc = len(source.splitlines())
+    executable_lines = _executable_loc(source)
+    executable_loc_reason = None if executable_lines is not None else 'SOURCE_TOKENIZE_FAILURE'
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError:
-        return {'loc': loc, 'functions': [], 'reason': 'FUNCTION_PARSE_ERROR', 'status': 'failed'}
+        return {'loc': loc, 'executable_loc': executable_lines, 'executable_loc_reason': executable_loc_reason,
+                'functions': [], 'reason': 'FUNCTION_PARSE_ERROR', 'status': 'failed'}
     except (ValueError, RecursionError) as exc:
         reason = 'SOURCE_RECURSION_LIMIT' if isinstance(exc, RecursionError) else 'SOURCE_PARSE_FAILURE'
-        return {'loc': loc, 'functions': [], 'reason': reason, 'status': 'failed'}
+        return {'loc': loc, 'executable_loc': executable_lines, 'executable_loc_reason': executable_loc_reason,
+                'functions': [], 'reason': reason, 'status': 'failed'}
     functions = []
     occurrences = Counter()
 
@@ -79,6 +107,8 @@ def analyze_source(raw: bytes, path: str, sha: str) -> dict:
     try:
         walk(tree, ())
     except RecursionError:
-        return {'loc': loc, 'functions': [], 'reason': 'SOURCE_RECURSION_LIMIT', 'status': 'failed'}
+        return {'loc': loc, 'executable_loc': executable_lines, 'executable_loc_reason': executable_loc_reason,
+                'functions': [], 'reason': 'SOURCE_RECURSION_LIMIT', 'status': 'failed'}
     functions.sort(key=lambda f: (f['start_line'], f['qualified_name'], f['definition_index']))
-    return {'loc': loc, 'functions': functions, 'reason': None, 'status': 'completed'}
+    return {'loc': loc, 'executable_loc': executable_lines, 'executable_loc_reason': executable_loc_reason,
+            'functions': functions, 'reason': None, 'status': 'completed'}

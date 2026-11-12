@@ -15,11 +15,11 @@ function data() {
     start_line:i*2+1, end_line:i*2+2, raw_complexity:1, priority_percentile:null, eligibility:'eligible', reason:null,
     function_policy_version:policy, evidence:[{name:'raw_complexity',value:1,unit:'decision_count_plus_one',
       definition_version:policy,source_kind:'static_analysis',source_revision:sha,window:null}]}));
-  const manifest = { result_schema_version:'git-report-s2-v3',feature_schema_version:'file-python-s2-v2',
+  const manifest = { result_schema_version:'git-report-s2-v4',feature_schema_version:'file-python-s2-v3',
     scan_id:id,repository_id:repo,full_commit_hash:sha,revision:'HEAD',warnings:[],function_analysis:summary,
     configuration:{history_scope:'all',history_policy:'first-parent-rename50-v1',function_policy:policy},
     files:[{path:'sample.py',added_lines:1,deleted_lines:0,churn:1,touching_commits:1,contributor_count:1,
-      loc:206,function_count:103,max_complexity:1,relative_churn:1/206,change_frequency:1/90,file_age_days:0,recency_days:0,
+      loc:206,executable_loc:206,function_count:103,max_complexity:1,relative_churn:1/206,change_frequency:1/90,file_age_days:0,recency_days:0,
       missing_flags:{},risk_score:null,function_analysis_status:'completed'}] };
   return {manifest,items,summary};
 }

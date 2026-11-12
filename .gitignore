@@ -5,6 +5,7 @@ __pycache__/
 .test-tmp/
 node_modules/
 extension/out/
+extension/dist/
 extension/fixtures/
 *.vsix
 frontend/node_modules/

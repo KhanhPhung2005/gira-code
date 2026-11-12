@@ -18,15 +18,17 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_schema_snapshots_and_demo(tmp_path):
-    for model in (ExtractionConfig, ExtractionResult, Sprint2Request, Sprint2Report, Sprint2File):
-        stored = json.loads((ROOT / 'backend' / 'schemas' / f'{model.__name__}-v2.schema.json').read_text(encoding='utf-8'))
+    versions = {ExtractionConfig: 'v2', ExtractionResult: 'v3', Sprint2Request: 'v2',
+                Sprint2Report: 'v3', Sprint2File: 'v3'}
+    for model, version in versions.items():
+        stored = json.loads((ROOT / 'backend' / 'schemas' / f'{model.__name__}-{version}.schema.json').read_text(encoding='utf-8'))
         assert model.model_json_schema() == stored
     repo = tmp_path / 'demo'
     create_demo(repo)
     result = extract(repo)
     f = result.files[0]
     assert (f.path, f.added_lines, f.deleted_lines, f.churn, f.touching_commits) == ('sample.py', 6, 1, 7, 4)
-    assert f.relative_churn == 1.4 and f.contributor_count == 2
+    assert f.executable_loc == 5 and f.relative_churn == 1.2 and f.contributor_count == 2
     assert f.functions[0].raw_complexity == 2
     output = tmp_path / 'report.json'
     rows = tmp_path / 'rows.json'
@@ -85,7 +87,7 @@ def test_typescript_against_real_persistent_service(tmp_path, api_version):
     try:
         first = scan()['result']
         assert first['full_commit_hash'] == sha
-        assert first['files'][0]['relative_churn'] == 1.4
+        assert first['files'][0]['relative_churn'] == 1.2
         functions = first['functions'] if api_version == 'v1' else first['files'][0]['functions']
         assert functions[0]['raw_complexity'] == 2
         if api_version == 'v1':

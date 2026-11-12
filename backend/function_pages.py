@@ -71,7 +71,7 @@ AnalysisSummary = create_model('AnalysisSummary', __base__=Model, **{
 ResultManifest = create_model('ResultManifest', __base__=Model, **{
     **{name: (field.annotation, field) for name, field in Sprint2Report.model_fields.items()
        if name not in ('files', 'commits', 'result_schema_version')},
-    'result_schema_version': (Literal['git-report-s2-v3'], 'git-report-s2-v3'),
+    'result_schema_version': (Literal['git-report-s2-v4'], 'git-report-s2-v4'),
     'files': (list[PublicFile], ...),
     'function_analysis': (AnalysisSummary, ...),
     'functions_url': (str, ...),
@@ -81,7 +81,7 @@ ResultManifest = create_model('ResultManifest', __base__=Model, **{
 def public_result(report):
     # Keep the complete extraction report in SQLite/offline exports. Public v1 is a manifest.
     result = {k: v for k, v in report.items() if k not in ('files', 'commits')}
-    result['result_schema_version'] = 'git-report-s2-v3'
+    result['result_schema_version'] = 'git-report-s2-v4'
     result['files'] = [{k: v for k, v in f.items() if k not in ('functions', 'changes')} for f in report['files']]
     result['function_analysis'] = analysis_summary(report)
     result['functions_url'] = f"/api/v1/scans/{report['scan_id']}/functions"
