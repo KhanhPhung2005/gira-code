@@ -1045,3 +1045,17 @@ Một phiên dài có thể có nhiều bản ghi theo mốc thay đổi. Khi đ
 - BE `/repository` trả thêm branch, shallow; `/health` trả pilot_model_enabled. Đây là metadata additive, không đổi scan/result schema. React Setup theo bố cục ảnh: workspace, revision, scope/pipeline, nút Scan, cảnh báo; sidebar VS Code thật có 5 module và trạng thái từ scan. Extension host lấy repository metadata bằng token SecretStorage, gửi webview dữ liệu không có token và điều hướng sidebar → editor.
 - Kiểm chứng: `backend/tests/test_sprint2.py` 19 pass; `backend/tests/test_sprint2_integration.py` 3 pass; `npm --prefix extension test` 39 pass (gồm test sidebar/context mới); `npm --prefix frontend run build:extension` pass; `git diff --check` pass; graphify update xong. VSIX `D:\CAPSTONE\outputs\gira-0.2.4-inspector.vsix` SHA-256 `F10683B254B625384A04329051443BCF235C17AF4BAD93DD07B3B56957924DBB`, ZIP hợp lệ và có dashboard/sidebar/status compiled.
 - `code.cmd --install-extension ... --force` thành công; `code.cmd --list-extensions --show-versions` xác nhận `gira-c1se74.gira@0.2.4`. Cần Reload Window để cửa sổ đang mở nạp phiên bản mới. Chưa kiểm trực quan trong VS Code sau reload hoặc trên máy thứ hai; CK-020 vẫn mở. Không commit/push.
+
+### 2026-11-12 — C7C1-22 / CK-010, CK-017 — Start
+
+Implement additive pilot ranking API, bounded inference, validation and tests. Existing scan reservation remains unchanged. Default limits: one inference job/process, 5000 input files, 500 output rows/page. No hard inference timeout; no calibrated risk claim. Original D:/CAPSTONE plan unavailable; used current code and mirrored design pack. No Graphify graph/tool at documented location.
+
+### 2026-11-12 — C7C1-22 / CK-010, CK-017 — Stop
+
+- Added backend/scoring.py, backend/scoring_routes.py and registration in sprint2_api.py; added backend/tests/test_scoring.py.
+- Initial test collection failed because joblib was absent. Installed requirements-ml-pilot.txt in the project .venv, including exact locked dependencies.
+- Validation: python -m pytest backend/tests/test_scoring.py backend/tests/test_pilot_inference.py backend/tests/test_sprint2.py -q -s: 40 passed, 1 upstream TestClient deprecation warning, 30.98 seconds.
+- Actual app integration uses TestClient, SQLite, Git extraction and a trusted synthetic DummyClassifier artifact. Demo: sample.py, pilot_score=0.5, rank=1, total=1. This is a test fixture, not evidence of model accuracy or a live network/UI demonstration.
+- Verified deterministic ties, pagination, malformed/nonfinite scores, prediction coverage, input size rejection before inference, concurrent-job rejection, release after failure, token checks and unchanged original report/legacy pilot endpoint.
+- Limits apply to the new /ranking endpoint, per service process. Existing /pilot-scores remains unchanged and does not share the new inference limiter. Existing scan reservation still limits active scans per repository. No hard inference timeout, persistence/cache of rankings, frontend integration or validated production model added.
+- Local implementation verified; team acceptance still pending. No Jira transition, commit or push performed.
