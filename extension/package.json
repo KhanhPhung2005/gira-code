@@ -5,6 +5,10 @@
   "version": "0.2.4",
   "private": true,
   "publisher": "gira-c1se74",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KhanhPhung2005/gira-code.git"
+  },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Linters", "Other"],
   "main": "./out/extension.js",
@@ -12,7 +16,7 @@
   "contributes": {
     "commands": [
       { "command": "gira.scan", "title": "Scan", "category": "GIRA" },
-      { "command": "gira.showReport", "title": "Mở Bảng Điều Khiển", "category": "GIRA" },
+      { "command": "gira.showReport", "title": "Open Dashboard", "category": "GIRA" },
       { "command": "gira.setSessionToken", "title": "Set Session Token", "category": "GIRA" }
     ],
     "viewsContainers": { "activitybar": [

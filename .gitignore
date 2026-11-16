@@ -10,6 +10,8 @@ extension/fixtures/
 *.vsix
 frontend/node_modules/
 frontend/dist/
+frontend/.study_notes/
+.study_notes/
 .vs/
 .env
 *.sqlite3

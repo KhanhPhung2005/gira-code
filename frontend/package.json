@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "build:extension": "tsc && vite build --config vite.extension.config.ts",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "clean:comments": "node scripts/manage-comments.mjs clean",
+    "restore:comments": "node scripts/manage-comments.mjs restore"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",

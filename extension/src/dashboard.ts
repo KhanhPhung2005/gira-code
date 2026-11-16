@@ -36,11 +36,15 @@ export class DashboardPanel {
           if (this.lastResult) { this.post({ command: 'result', result: this.lastResult }); }
           void vscode.commands.executeCommand('gira.refreshContext');
           break;
-        case 'scan':
-          if (typeof message.revision === 'string') {
-            await vscode.commands.executeCommand('gira.scan', message.revision);
-          }
+        case 'scan': {
+          const payload = message as { command: string; revision?: string; githubUrl?: string };
+          await vscode.commands.executeCommand('gira.scan', {
+            revision: typeof payload.revision === 'string' ? payload.revision : 'HEAD',
+            githubUrl: typeof payload.githubUrl === 'string' && payload.githubUrl.trim() ? payload.githubUrl.trim() : undefined,
+            fromDashboard: true,
+          });
           break;
+        }
         case 'cancel':
           await vscode.commands.executeCommand('gira.cancelScan');
           break;
