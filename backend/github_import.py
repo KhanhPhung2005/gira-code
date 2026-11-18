@@ -5,11 +5,15 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 from uuid import uuid4
 
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+
+
+GITHUB_CLONE_TIMEOUT_SECONDS = 600
 
 
 class GitHubImport(BaseModel):
@@ -27,20 +31,41 @@ def clone_public(url, destination):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1",
                GIT_CONFIG_GLOBAL=os.devnull, GIT_LFS_SKIP_SMUDGE="1")
+    process = None
     try:
-        subprocess.run(
+        process = subprocess.Popen(
             ["git", "-c", "credential.helper=", "-c", "http.followRedirects=false",
              "-c", "core.hooksPath=" + os.devnull, "-c", "protocol.allow=never",
              "-c", "protocol.https.allow=always", "clone", "--no-checkout",
              "--", url, str(destination)],
             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=90, check=True,
+            stderr=subprocess.DEVNULL, start_new_session=os.name != "nt",
         )
-    except (OSError, subprocess.SubprocessError):
+        try:
+            process.wait(timeout=GITHUB_CLONE_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                # Git for Windows starts git-remote-https and index-pack children.
+                # Kill the tree while its parent is still alive.
+                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, check=False)
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            raise ValueError("GitHub download timed out after 600 seconds") from None
+        if process.returncode != 0:
+            raise ValueError("Could not download the public GitHub repository")
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
         # This directory is a newly allocated UUID child owned by this operation.
         if destination.exists():
             shutil.rmtree(destination, ignore_errors=True)
-        raise ValueError("Could not download the public GitHub repository") from None
+        raise ValueError(str(exc) if isinstance(exc, ValueError) else
+                         "Could not download the public GitHub repository") from None
 
 
 def install_github_routes(app, token, cache_root, config, factory, pilot_model=None):

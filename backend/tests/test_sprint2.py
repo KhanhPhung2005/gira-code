@@ -74,7 +74,7 @@ def test_changes_older_than_90_days_are_counted(repo):
     assert file.file_age_days > 2000
     assert file.change_frequency == 2 / file.file_age_days
     assert all(change.in_window for change in file.changes)
-    assert result.feature_schema_version == 'file-python-s2-v3'
+    assert result.feature_schema_version == 'file-python-s2-v4'
     assert dataset_rows(result)[0]['features']['churn'] == 3
 
 
@@ -155,7 +155,7 @@ def test_nonmonotonic_timestamps_are_missing(repo):
     folder, _, commit = repo
     commit('x = 1\n', '2026-01-20T00:00:00Z')
     commit('x = 2\n', '2026-01-01T00:00:00Z')
-    result = extract(folder)
+    result = extract(folder, config=ExtractionConfig(history_policy='first-parent-rename50-v1'))
     assert not result.history_complete
     assert result.files[0].missing_flags['recency_days'] == 'NON_MONOTONIC_HISTORY'
 

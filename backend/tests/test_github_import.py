@@ -3,13 +3,43 @@ from pathlib import Path
 import subprocess
 import pytest
 from fastapi.testclient import TestClient
-from backend.github_import import canonical_url
+from backend.github_import import canonical_url, clone_public
 from backend.sprint2_api import create_app
 
 @pytest.mark.parametrize("value",["http://github.com/a/b","https://evil.com/a/b","https://github.com/a/b/tree/main","https://github.com/a/..","https://user@github.com/a/b"])
 def test_invalid_url(value):
     with pytest.raises(ValueError):
         canonical_url(value)
+
+
+def test_clone_timeout_stops_git_tree_and_removes_partial_repository(tmp_path, monkeypatch):
+    destination = tmp_path / "repository"
+    destination.mkdir()
+    (destination / "partial-pack").write_bytes(b"incomplete")
+    calls = []
+
+    class SlowGit:
+        pid = 12345
+
+        def wait(self, timeout=None):
+            calls.append(("wait", timeout))
+            if timeout == 600:
+                raise subprocess.TimeoutExpired("git clone", timeout)
+            return 1
+
+    monkeypatch.setattr("backend.github_import.subprocess.Popen", lambda *a, **k: SlowGit())
+    if __import__("os").name == "nt":
+        monkeypatch.setattr("backend.github_import.subprocess.run",
+                            lambda args, **kwargs: calls.append(("stop", args)))
+    else:
+        monkeypatch.setattr("backend.github_import.os.killpg",
+                            lambda pid, sig: calls.append(("stop", pid)))
+
+    with pytest.raises(ValueError, match="timed out after 600 seconds"):
+        clone_public("https://github.com/undertheseanlp/underthesea.git", destination)
+    assert any(call[0] == "stop" for call in calls)
+    assert calls[-1] == ("wait", 5)
+    assert not destination.exists()
 
 @pytest.mark.parametrize("with_pilot", [False, True])
 def test_remote_scan(tmp_path,monkeypatch,with_pilot):

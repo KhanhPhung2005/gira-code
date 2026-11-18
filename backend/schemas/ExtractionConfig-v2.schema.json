@@ -8,7 +8,7 @@
       "type": "string"
     },
     "history_policy": {
-      "default": "first-parent-rename50-v1",
+      "default": "first-parent-rename50-scoped-clock-v2",
       "enum": [
         "first-parent-rename50-v1",
         "first-parent-rename50-scoped-clock-v2"
