@@ -77,3 +77,15 @@ test('inspection requests only scanned paths and validates pinned source identit
 });
 
 }
+test('dashboard opens allowed GitHub files through pinned-source warnings command',async()=>{
+  const panel=DashboardPanel.show({fsPath:path.resolve(__dirname,'..')});
+  panel.result({scan_id:'remote',files:[{path:'sample.py'}]},undefined,
+    {endpoint:'http://127.0.0.1:8765/github/'+'c'.repeat(32),token:'secret'});
+  await receive({command:'openFile',path:'sample.py',line:7});
+  assert.deepEqual(commands.at(-1),['gira.openReviewedSource','sample.py',7]);
+  const count=commands.length;
+  await receive({command:'openFile',path:'../secret.py',line:1});
+  assert.equal(commands.length,count);
+  await receive({command:'codeWarnings'});
+  assert.deepEqual(commands.at(-1),['gira.showCodeWarnings']);
+});

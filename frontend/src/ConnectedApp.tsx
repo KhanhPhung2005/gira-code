@@ -145,6 +145,7 @@ export function ConnectedApp() {
               <span className="badge badge-yellow">Chưa có risk score chính thức</span>
               {hasPilot && <span className="badge badge-yellow">Pilot ML chưa kiểm định</span>}</div>
             <p className="font-mono text-xs break-all">Commit: {result.full_commit_hash}</p>
+            {!result.demo && <button className="btn-secondary text-xs" onClick={() => host?.postMessage({ command: 'codeWarnings' })}>Cảnh báo code (VS Code)</button>}
             <p className="text-xs text-slate-400">Revision: {result.revision} · Schema: {result.feature_schema_version ?? 'Git prototype'} · {files.length} file · {functions.length} hàm · {metric(totalChurn)} dòng churn</p>
             {result.snapshot_timestamp && <p className="text-xs text-slate-400">Snapshot: {new Date(result.snapshot_timestamp * 1000).toLocaleString('vi-VN')}</p>}
             {result.function_analysis && <p className="text-xs text-slate-400">Phân tích hàm: {result.function_analysis.function_analysis_status} · {result.function_analysis.parsed_files} file thành công · {result.function_analysis.failed_files} lỗi · {result.function_analysis.skipped_files} bỏ qua</p>}
