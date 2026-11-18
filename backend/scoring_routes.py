@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import Query
 from fastapi.responses import JSONResponse
 from backend.scoring import RankingService, ScoringError
+from backend.review_priority import ReviewPriorityError, review_priority
 from backend.sprint2_contracts import EXTRACTOR_VERSION, FEATURE_SCHEMA
 
 logger = logging.getLogger(__name__)
@@ -18,6 +19,24 @@ def register_scoring_routes(app, store, repository_id, pilot_scorer, limits=None
                             headers={"Retry-After": "2"} if busy else None,
                             content={"error": dict(code=code, message=message,
                                 request_id=str(uuid4()), retryable=busy, details={})})
+
+    @app.get("/api/v1/scans/{scan_id}/review-priority")
+    def priority(scan_id: str):
+        """Experimental within-scan review priority (top 20%); never a probability or risk_score."""
+        row = store.get(scan_id, repository_id)
+        if row is None:
+            return error("SCAN_NOT_FOUND", "Scan does not exist.", 404)
+        if row["status"]["status"] != "completed":
+            return error("RESULT_NOT_READY", "Scan has not completed.", 409)
+        report = row["result"]
+        if not report or report.get("extractor_version") != EXTRACTOR_VERSION:
+            return error("RESCAN_REQUIRED", "Run a new scan with the current extractor.", 409)
+        try:
+            result = review_priority(report)
+        except ReviewPriorityError as exc:
+            return error(exc.code, str(exc), exc.status_code)
+        return dict(scan_id=scan_id, full_commit_hash=report["full_commit_hash"],
+                    feature_schema_version=FEATURE_SCHEMA, **result)
 
     @app.get("/api/v1/scans/{scan_id}/ranking")
     def ranking(scan_id: str, limit: int = Query(default=100, ge=1, le=500),
