@@ -259,6 +259,8 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     if github:
         from backend.github_import import install_github_routes
         install_github_routes(app, token, database.parent / "github", config, create_app, pilot_model)
+    from backend.scoring_routes import register_scoring_routes
+    register_scoring_routes(app, store, repository_id, pilot_scorer)
     return app
 
 
