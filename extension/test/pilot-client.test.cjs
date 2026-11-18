@@ -11,7 +11,7 @@ test('optional pilot scores are labeled and matched to every scanned file', asyn
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify({
       scan_id: 'scan-1', status: 'pilot_not_validated',
-      feature_schema_version: 'file-python-s2-v3',
+      feature_schema_version: 'file-python-s2-v4',
       scores: [{ path: 'sample.py', pilot_score: 0.42 }],
     }));
   });

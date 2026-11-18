@@ -1,7 +1,7 @@
 {
   "name": "gira",
-  "displayName": "GIRA — Defect Intelligence",
-  "description": "Git and Python analysis with a local backend and VS Code dashboard",
+  "displayName": "%displayName%",
+  "description": "%description%",
   "version": "0.2.4",
   "private": true,
   "publisher": "gira-c1se74",
@@ -11,9 +11,11 @@
   "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": false },
   "contributes": {
     "commands": [
-      { "command": "gira.scan", "title": "Scan", "category": "GIRA" },
-      { "command": "gira.showReport", "title": "Mở Bảng Điều Khiển", "category": "GIRA" },
-      { "command": "gira.setSessionToken", "title": "Set Session Token", "category": "GIRA" }
+      { "command": "gira.scan", "title": "%command.scan%", "category": "GIRA" },
+      { "command": "gira.showReport", "title": "%command.showReport%", "category": "GIRA" },
+      { "command": "gira.setSessionToken", "title": "%command.setSessionToken%", "category": "GIRA" },
+      { "command": "gira.exportCsv", "title": "%command.exportCsv%", "category": "GIRA" },
+      { "command": "gira.toggleAnnotations", "title": "%command.toggleAnnotations%", "category": "GIRA" }
     ],
     "viewsContainers": { "activitybar": [
       { "id": "gira-activity-bar", "title": "GIRA Defect Intelligence", "icon": "media/icon.svg" }
@@ -24,17 +26,18 @@
     "configuration": {
       "title": "GIRA",
       "properties": {
-        "gira.apiVersion": { "type": "string", "enum": ["v1", "v2"], "default": "v1", "description": "v1: Sprint 2, endpoint function riêng có phân trang. v2: tương thích báo cáo nhúng cũ." },
-        "gira.mode": { "type": "string", "enum": ["service", "stub"], "default": "service", "description": "Service: quét Git thật; stub: demo Sprint 1." },
-        "gira.serviceUrl": { "type": "string", "default": "http://127.0.0.1:8765", "scope": "machine", "description": "Địa chỉ loopback của backend local; không chứa token." },
-        "gira.revision": { "type": "string", "default": "HEAD", "description": "Git revision cần phân tích." },
-        "gira.requestTimeoutMs": { "type": "number", "default": 10000, "minimum": 100, "maximum": 2147483647, "description": "Thời gian chờ mỗi HTTP request (ms)." },
-        "gira.scanTimeoutMs": { "type": "number", "default": 120000, "minimum": 100, "maximum": 2147483647, "description": "Tổng thời gian chờ lượt quét (ms); không hủy worker backend." },
+        "gira.apiVersion": { "type": "string", "enum": ["v1", "v2"], "default": "v1", "description": "%config.apiVersion%" },
+        "gira.mode": { "type": "string", "enum": ["service", "stub"], "default": "service", "description": "%config.mode%" },
+        "gira.serviceUrl": { "type": "string", "default": "http://127.0.0.1:8765", "scope": "machine", "description": "%config.serviceUrl%" },
+        "gira.annotations.enabled": { "type": "boolean", "default": true, "description": "%config.annotations%" },
+        "gira.revision": { "type": "string", "default": "HEAD", "description": "%config.revision%" },
+        "gira.requestTimeoutMs": { "type": "number", "default": 10000, "minimum": 100, "maximum": 2147483647, "description": "%config.requestTimeoutMs%" },
+        "gira.scanTimeoutMs": { "type": "number", "default": 120000, "minimum": 100, "maximum": 2147483647, "description": "%config.scanTimeoutMs%" },
         "gira.stubScenario": {
           "type": "string",
           "enum": ["success", "empty", "failure"],
           "default": "success",
-          "description": "Sprint 1 demo response. Scan uses local sample data only."
+          "description": "%config.stubScenario%"
         }
       }
     }

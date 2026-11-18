@@ -1,0 +1,17 @@
+{
+  "displayName": "GIRA — Defect Intelligence",
+  "description": "Git and Python analysis with a local backend and VS Code dashboard",
+  "command.scan": "Scan",
+  "command.showReport": "Open Dashboard",
+  "command.setSessionToken": "Set Session Token",
+  "command.exportCsv": "Export CSV Report",
+  "command.toggleAnnotations": "Toggle Editor Annotations",
+  "config.apiVersion": "v1: Sprint 2, separate paginated function endpoint. v2: compatible with the old embedded report.",
+  "config.mode": "service: real Git scan; stub: Sprint 1 demo.",
+  "config.serviceUrl": "Loopback address of the local backend; never include the token.",
+  "config.annotations": "Show file ranking and function complexity in the editor (only when the file matches the scanned commit).",
+  "config.revision": "Git revision to analyze.",
+  "config.requestTimeoutMs": "Timeout for each HTTP request (ms).",
+  "config.scanTimeoutMs": "Total time to wait for a scan (ms); does not cancel the backend worker.",
+  "config.stubScenario": "Sprint 1 demo response. Scan uses local sample data only."
+}

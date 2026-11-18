@@ -29,7 +29,8 @@ def main() -> None:
     )
     if 'Version="0.2.4"' not in manifest:
         raise ValueError("VSIX manifest version was not updated")
-    files = [EXTENSION / "package.json", EXTENSION / "README.md"]
+    # package.nls.json holds the (English) command titles and setting descriptions (%key% in package.json).
+    files = [EXTENSION / "package.json", EXTENSION / "README.md", *sorted(EXTENSION.glob("package.nls*.json"))]
     for directory in ("out", "dist", "media", "fixtures", "src"):
         files.extend(path for path in (EXTENSION / directory).rglob("*") if path.is_file())
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
@@ -42,6 +43,8 @@ def main() -> None:
         result.testzip()
         packed = json.loads(result.read("extension/package.json"))
         assert packed["version"] == "0.2.4"
+        names = set(result.namelist())
+        assert "extension/package.nls.json" in names, "missing package.nls.json"
     print(OUTPUT)
 
 
