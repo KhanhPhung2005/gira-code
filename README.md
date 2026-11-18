@@ -28,11 +28,43 @@ python -m backend.ml.train_pilot
 ```
 
 Lệnh đọc hai workbook Click/Underthesea đã review trong `D:\CAPSTONE\datasets`, chỉ lấy
-`APPROVED` + `train_eligible=True` với schema `file-python-s2-v3`, và ghi model cùng
+`APPROVED` + `train_eligible=True` với schema `file-python-s2-v4`, và ghi model cùng
 manifest vào `D:\CAPSTONE\outputs\ml_pilot`. Có thể xem đường dẫn tùy chọn bằng
 `python -m backend.ml.train_pilot --help`. Đây là mô hình **pilot chưa đánh giá**:
 script không tạo temporal split hoặc điểm rủi ro API chính thức; không bật model trong
 `/result` cho tới khi data gate, baseline/test và model card được nhóm xác nhận.
+
+Bộ input 90 ngày đã ghi `history_policy` và `label_policy_version` có thể fit riêng,
+không ghi đè pilot cũ:
+
+```powershell
+python -m backend.ml.train_pilot `
+  --input D:\CAPSTONE\datasets\jinja_25_mau_label_review_scoped_clock_v2_90d_pilot.xlsx `
+  --input D:\CAPSTONE\datasets\underthesea_189_reviewed_scoped_clock_v2_90d_pilot.xlsx `
+  --input D:\CAPSTONE\datasets\click_jun27_label_review_scoped_clock_v2_90d_pilot.xlsx `
+  --output D:\CAPSTONE\outputs\ml_pilot\gira_lr_90d_fit_only.joblib
+```
+
+Lệnh `--input` lặp lại thay hai input mặc định, kiểm nhãn đã duyệt và không trộn
+history/label policy. Artifact này vẫn là `pilot_not_validated`; chỉ dùng để kiểm
+quy trình fit và tái lập, không báo hiệu năng hoặc chọn model khi chưa có temporal test.
+
+### Đánh giá pilot theo thời gian (90 ngày)
+
+Phụng đã duyệt phiếu Click 30/06/2023 (5 POSITIVE, 5 OBSERVED_NEGATIVE, 6 UNKNOWN)
+và xác nhận target 90 ngày. Chạy hai pha theo thứ tự để chọn model trên Jinja
+24/10/2024 trước khi mở test Underthesea 2026:
+
+```powershell
+python -m backend.ml.evaluate_temporal select
+python -m backend.ml.evaluate_temporal test
+```
+
+Pha đầu ghi `D:\CAPSTONE\outputs\ml_pilot\temporal_90d_selection.json`.
+Pha sau kiểm hash input train/validation, bỏ 4 bản ghi Underthesea trùng lineage,
+và ghi `temporal_90d_test.json` cùng artifact được chọn. Đọc
+`D:\CAPSTONE\outputs\ml_pilot\temporal_90d_model_card.md` trước khi diễn giải.
+Đây là đánh giá exploratory trên ba repo, chưa cấp quyền dùng điểm trong API/VSIX.
 
 ### Nối thử model vào Backend (CK-017 pilot)
 

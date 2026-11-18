@@ -63,7 +63,7 @@ class ScanStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if version not in (0, 1):
+            if version not in (0, 1, 2):
                 raise RuntimeError(f'Unsupported GIRA database migration version: {version}')
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS scans (
@@ -80,7 +80,27 @@ class ScanStore:
                     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
                 );
                 CREATE INDEX IF NOT EXISTS scans_cache ON scans(repository_id, cache_key);
-                PRAGMA user_version=1;
+                CREATE TABLE IF NOT EXISTS bugfix_labels (
+                    repository_id TEXT NOT NULL,
+                    commit_sha TEXT NOT NULL,
+                    label TEXT NOT NULL CHECK (label IN ('bugfix','not_bugfix')),
+                    labeler_login TEXT NOT NULL,
+                    permission TEXT NOT NULL,
+                    github_repository TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                    PRIMARY KEY (repository_id, commit_sha)
+                );
+                CREATE TABLE IF NOT EXISTS bugfix_label_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    repository_id TEXT NOT NULL,
+                    commit_sha TEXT NOT NULL,
+                    label TEXT,
+                    labeler_login TEXT NOT NULL,
+                    permission TEXT NOT NULL,
+                    github_repository TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                );
+                PRAGMA user_version=2;
             ''')
 
     def recover_interrupted(self):
@@ -135,3 +155,24 @@ class ScanStore:
             if status['status'] == 'completed' and old_dirty == new_dirty:
                 return row['scan_id']
         return None
+
+    def labels(self, repository_id):
+        with self.connect() as db:
+            rows = db.execute('SELECT commit_sha,label,labeler_login,permission,updated_at FROM bugfix_labels '
+                              'WHERE repository_id=?', (str(repository_id),)).fetchall()
+        return {row['commit_sha']: dict(row) for row in rows}
+
+    def set_label(self, repository_id, commit, label, login, permission, github_repository):
+        """Upsert (label) or clear (label=None) one commit label; every change is appended to the audit log."""
+        with self.connect() as db:
+            if label is None:
+                db.execute('DELETE FROM bugfix_labels WHERE repository_id=? AND commit_sha=?', (str(repository_id), commit))
+            else:
+                db.execute('''INSERT INTO bugfix_labels(repository_id,commit_sha,label,labeler_login,permission,github_repository)
+                              VALUES (?,?,?,?,?,?) ON CONFLICT(repository_id,commit_sha) DO UPDATE SET
+                              label=excluded.label, labeler_login=excluded.labeler_login, permission=excluded.permission,
+                              github_repository=excluded.github_repository,
+                              updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')''',
+                           (str(repository_id), commit, label, login, permission, github_repository))
+            db.execute('''INSERT INTO bugfix_label_events(repository_id,commit_sha,label,labeler_login,permission,github_repository)
+                          VALUES (?,?,?,?,?,?)''', (str(repository_id), commit, label, login, permission, github_repository))

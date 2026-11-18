@@ -2,10 +2,11 @@ import * as vscode from 'vscode';
 import { join } from 'node:path';
 import { scanStub, Scenario, ScanResult } from './stub';
 import { renderReport } from './report';
-import { scanService, fetchPilotScores, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
+import { scanService, fetchPilotScores, fetchReviewPriority, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
 import { DashboardPanel } from './dashboard';
 import { GiraSidebarProvider } from './sidebar';
 import { GiraStatusBar } from './status';
+import { AnnotationController } from './editorAnnotations';
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('GIRA');
@@ -13,9 +14,19 @@ export function activate(context: vscode.ExtensionContext): void {
   let active: AbortController | undefined;
   let panel: vscode.WebviewPanel | undefined;
   let previous: { result: ScanResult; name: string; stub: boolean } | undefined;
+  // Sidebar ML line: 'ranking' = experimental within-repo review priority, 'pilot' = unvalidated pilot model.
+  let mlState: 'off' | 'pilot' | 'ranking' = 'off';
   const statusBar = typeof vscode.window.createStatusBarItem === 'function' ? new GiraStatusBar(context.secrets) : undefined;
   if (statusBar) { context.subscriptions.push(statusBar); }
   context.subscriptions.push(output, { dispose: () => { active?.abort(); panel?.dispose(); } });
+  // PB16 editor decorations/hovers; test stubs of `vscode` may not provide the decoration API.
+  const annotations = typeof vscode.window.createTextEditorDecorationType === 'function' ? new AnnotationController() : undefined;
+  if (annotations) { context.subscriptions.push(annotations); }
+  context.subscriptions.push(vscode.commands.registerCommand('gira.toggleAnnotations', async () => {
+    if (!annotations) { return; }
+    const enabled = await annotations.toggle();
+    void vscode.window.showInformationMessage(enabled ? 'GIRA: Editor annotations turned on.' : 'GIRA: Editor annotations turned off.');
+  }));
   const sidebar = new GiraSidebarProvider();
   if (typeof vscode.window.registerWebviewViewProvider === 'function') {
     context.subscriptions.push(vscode.window.registerWebviewViewProvider(
@@ -26,6 +37,10 @@ export function activate(context: vscode.ExtensionContext): void {
     DashboardPanel.show(context.extensionUri);
   }));
   context.subscriptions.push(vscode.commands.registerCommand('gira.cancelScan', () => active?.abort()));
+  context.subscriptions.push(vscode.commands.registerCommand('gira.exportCsv', async () => {
+    if (!DashboardPanel.current) { void vscode.window.showWarningMessage('GIRA: Open the dashboard and scan a repository before exporting CSV.'); return; }
+    await DashboardPanel.current.exportCsv();
+  }));
 
   async function refreshContext(): Promise<void> {
     const panel = DashboardPanel.current;
@@ -66,7 +81,7 @@ export function activate(context: vscode.ExtensionContext): void {
         pilotModelEnabled: health.pilot_model_enabled === true });
       sidebar.post({ command: 'state', scanning, hasResult: !!previous, files: previous?.result.files.length ?? null,
         functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0,
-        pilot: health.pilot_model_enabled === true });
+        ml: mlState === 'off' && health.pilot_model_enabled === true ? 'pilot' : mlState });
     } catch {
       panel.post({ command: 'repository', status: 'offline', workspacePath, endpoint });
     } finally { clearTimeout(timeout); }
@@ -81,8 +96,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     const token = await vscode.window.showInputBox({
       title: 'GIRA: Session token', password: true, ignoreFocusOut: true,
-      prompt: `Nhập GIRA_SESSION_TOKEN của backend ${endpoint}. Token được lưu trong SecretStorage.`,
-      validateInput: value => !value.trim() || /[\r\n]/.test(value) ? 'Token không được rỗng hoặc chứa xuống dòng.' : undefined,
+      prompt: `Enter GIRA_SESSION_TOKEN for backend ${endpoint}. The token is kept in SecretStorage.`,
+      validateInput: value => !value.trim() || /[\r\n]/.test(value) ? 'The token must not be empty or contain line breaks.' : undefined,
     });
     if (token === undefined) { return; }
     await context.secrets.store(key, token.trim());
@@ -92,26 +107,38 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       const endpoint = normalizeEndpoint(vscode.workspace.getConfiguration('gira').get<string>('serviceUrl', 'http://127.0.0.1:8765'));
       if (await sessionToken(endpoint, true)) {
-        void vscode.window.showInformationMessage('GIRA: Đã lưu session token.');
+        void vscode.window.showInformationMessage('GIRA: Session token saved.');
         void statusBar?.refresh();
         void refreshContext();
       }
     } catch (error) { void vscode.window.showErrorMessage(`GIRA: ${explainError(error)}`); }
   }));
   context.subscriptions.push(vscode.commands.registerCommand('gira.scan', async (requestedRevision?: string) => {
-    if (scanning) { void vscode.window.showInformationMessage('GIRA: Một lượt quét đang chạy.'); return; }
+    if (scanning) { void vscode.window.showInformationMessage('GIRA: A scan is already running.'); return; }
     scanning = true;
     let scanSucceeded = false;
     let scanFailed = false;
     try {
+      const localSource = 'Local workspace';
+      const source = await vscode.window.showQuickPick([localSource, 'GitHub URL'], { title: 'GIRA: Choose scan source' });
+      if (!source) { return; }
+      let githubUrl: string | undefined;
+      let githubSessionId: string | undefined;
+      if (source === 'GitHub URL') {
+        githubUrl = await vscode.window.showInputBox({ title: 'GIRA: Scan GitHub', prompt: 'Public repository URL, e.g. https://github.com/pallets/jinja', ignoreFocusOut: true,
+          validateInput: value => /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+\/?$/.test(value.trim()) ? undefined : 'Enter a URL like https://github.com/owner/repo.' });
+        if (!githubUrl) { return; }
+        githubUrl = githubUrl.trim();
+      }
       const folders = vscode.workspace.workspaceFolders;
-      if (!folders?.length) { void vscode.window.showWarningMessage('GIRA: Hãy mở thư mục Git root trước khi chạy Scan.'); return; }
-      const folder = folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick({ placeHolder: 'Chọn repository cần quét' });
-      if (!folder) { return; }
-      const config = vscode.workspace.getConfiguration('gira', folder.uri);
-      const stub = config.get<string>('mode', 'service') === 'stub';
-      if (!stub && (!vscode.workspace.isTrusted || folder.uri.scheme !== 'file')) {
-        void vscode.window.showWarningMessage('GIRA: Quét thật cần workspace local đã được tin cậy.'); return;
+      if (!githubUrl && !folders?.length) { void vscode.window.showWarningMessage('GIRA: Open a Git root folder before scanning.'); return; }
+      const folder = githubUrl ? undefined : folders?.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick({ placeHolder: 'Choose the repository to scan' });
+      if (!githubUrl && !folder) { return; }
+      const name = githubUrl ? githubUrl.replace('https://github.com/', '') : folder!.name;
+      const config = vscode.workspace.getConfiguration('gira', folder?.uri);
+      const stub = !githubUrl && config.get<string>('mode', 'service') === 'stub';
+      if (!stub && (!vscode.workspace.isTrusted || (folder && folder.uri.scheme !== 'file'))) {
+        void vscode.window.showWarningMessage('GIRA: A real scan needs a trusted local workspace.'); return;
       }
       const endpoint = stub ? '' : normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765'));
       const token = stub ? '' : await sessionToken(endpoint);
@@ -120,11 +147,11 @@ export function activate(context: vscode.ExtensionContext): void {
       const controller = active;
       statusBar?.scanning();
       sidebar.post({ command: 'state', scanning: true, hasResult: !!previous, files: previous?.result.files.length ?? null,
-        functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0, pilot: false });
+        functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0, ml: mlState });
       DashboardPanel.current?.post({ command: 'scanning', revision: requestedRevision ?? config.get<string>('revision', 'HEAD') });
       const result = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
-        title: stub ? 'GIRA: Scan (giả lập)' : 'GIRA: Scan repository', cancellable: !stub,
+        title: stub ? 'GIRA: Scan (simulated)' : 'GIRA: Scan repository', cancellable: !stub,
       }, async (progress, cancellation) => {
         const listener = cancellation.onCancellationRequested(() => controller.abort());
         if (cancellation.isCancellationRequested) { controller.abort(); }
@@ -143,35 +170,49 @@ export function activate(context: vscode.ExtensionContext): void {
             if (!['success', 'empty', 'failure'].includes(scenario)) { throw new ServiceError('INVALID_CONFIG'); }
             return await scanStub(join(context.extensionPath, 'fixtures'), scenario, status => update(progressMessage(status), status.progress_percent));
           }
-          return await scanService({ endpoint, token,
+          return await scanService({ endpoint, token, githubUrl,
             apiVersion: config.get<'v1' | 'v2'>('apiVersion', 'v1'),
             requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
-            scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
-          }, folder.uri.fsPath, requestedRevision ?? config.get<string>('revision', 'HEAD'),
-          event => update(event.message, event.status?.progress_percent), controller.signal);
+            scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000) + (githubUrl ? 610000 : 0), pollIntervalMs: 750,
+          }, folder?.uri.fsPath ?? '', requestedRevision ?? config.get<string>('revision', 'HEAD'),
+          event => {
+            if (event.githubSessionId) { githubSessionId = event.githubSessionId; }
+            update(event.message, event.status?.progress_percent);
+          }, controller.signal);
         } finally { listener.dispose(); }
       });
-      previous = { result, name: folder.name, stub };
+      previous = { result, name, stub };
+      let reviewPriority: Awaited<ReturnType<typeof fetchReviewPriority>>;
       sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
-        functions: result.functions?.length ?? null, warnings: result.warnings.length, pilot: false });
+        functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
       if (DashboardPanel.current) {
-        const pilotScores = stub ? undefined : await fetchPilotScores({ endpoint, token,
+        const pilotScores = stub ? undefined : await fetchPilotScores({ endpoint, token, githubSessionId,
           requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
           scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
         }, result.scan_id, result.files.map(file => file.path));
-        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores,
-          workspace_path: folder.uri.fsPath }, folder.uri, stub ? undefined : { endpoint, token });
+        reviewPriority = stub ? undefined : await fetchReviewPriority({ endpoint, token, githubSessionId,
+          requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
+          scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
+        }, result.scan_id, result.files.map(file => file.path));
+        mlState = reviewPriority ? 'ranking' : pilotScores ? 'pilot' : 'off';
+        sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
+          functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
+        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores, review_priority: reviewPriority,
+          workspace_path: githubUrl ?? folder!.uri.fsPath }, folder?.uri, stub ? undefined : { endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token });
       } else {
         if (!panel) {
-          panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Báo cáo', vscode.ViewColumn.One, { enableScripts: false, localResourceRoots: [] });
+          panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Report', vscode.ViewColumn.One, { enableScripts: false, localResourceRoots: [] });
           panel.onDidDispose(() => { panel = undefined; previous = undefined; }, undefined, context.subscriptions);
         }
-        panel.title = stub ? 'GIRA — Kết quả giả lập' : 'GIRA — Kết quả Git';
-        panel.webview.html = renderReport(result, folder.name, stub);
+        panel.title = stub ? 'GIRA — Simulated result' : 'GIRA — Git result';
+        panel.webview.html = renderReport(result, name, stub);
         panel.reveal();
       }
+      // Only a local, real scan maps onto files in this workspace; GitHub URL and stub scans clear annotations.
+      annotations?.set(!stub && !githubUrl && folder ? { root: folder.uri, commit: result.full_commit_hash,
+        files: result.files, functions: result.functions ?? [], priority: reviewPriority } : undefined);
       scanSucceeded = true;
-      void refreshContext();
+      if (!githubUrl) { void refreshContext(); }
     } catch (error) {
       scanFailed = true;
       statusBar?.failed();
@@ -179,7 +220,7 @@ export function activate(context: vscode.ExtensionContext): void {
       output.appendLine(message);
       DashboardPanel.current?.post({ command: 'error', message });
       if (panel && previous) {
-        panel.webview.html = renderReport(previous.result, previous.name, previous.stub, 'Lượt quét mới chưa có kết quả. Đây là báo cáo của lượt quét trước.');
+        panel.webview.html = renderReport(previous.result, previous.name, previous.stub, 'The new scan has no result. This is the report from the previous scan.');
       }
       if (error instanceof ServiceError && error.code === 'CANCELLED') { void vscode.window.showInformationMessage(`GIRA: ${message}`); }
       else { void vscode.window.showErrorMessage(`GIRA: ${message}`); }
@@ -188,7 +229,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (scanSucceeded) { statusBar?.ready(); }
       sidebar.post({ command: 'state', scanning: false, error: scanFailed, hasResult: !!previous,
         files: previous?.result.files.length ?? null, functions: previous?.result.functions?.length ?? null,
-        warnings: previous?.result.warnings.length ?? 0, pilot: false });
+        warnings: previous?.result.warnings.length ?? 0, ml: mlState });
       void statusBar?.refresh();
     }
   }));

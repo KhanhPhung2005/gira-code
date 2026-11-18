@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import io
 import os
 from pathlib import Path
+import secrets
 import tokenize
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
@@ -29,8 +30,28 @@ def default_database(repository):
     return base / 'GIRA' / 'sprint2' / f'{repository_identity(repository)}.sqlite3'
 
 
+def persistent_session_token(repository):
+    """Reuse one local token across backend restarts for this repository."""
+    explicit = os.environ.get('GIRA_SESSION_TOKEN')
+    if explicit is not None:
+        return explicit
+    path = default_database(repository).with_suffix('.token')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, 'w', encoding='ascii') as stream:
+            token = secrets.token_urlsafe(32)
+            stream.write(token)
+    except FileExistsError:
+        token = path.read_text(encoding='ascii').strip()
+    if not token or not token.isascii() or any(ord(char) < 33 or ord(char) > 126 for char in token):
+        raise ValueError(f'Invalid GIRA session token file: {path}')
+    return token
+
+
 def create_app(repository: Path, token: str, database: Path | None = None,
-               config: ExtractionConfig | None = None, pilot_model: Path | None = None):
+               config: ExtractionConfig | None = None, pilot_model: Path | None = None,
+               *, github: bool = True, label_checker=None, probability_mode: str = 'on'):
     repository = Path(repository).resolve()
     config = config or ExtractionConfig()
     repository_id = repository_identity(repository)
@@ -62,7 +83,7 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     def context(revision):
         reader = GitReader(repository, config)
         sha = reader.validate(revision)
-        dirty = bool(reader.run('status', '--porcelain'))
+        dirty = github and bool(reader.run('status', '--porcelain'))
         warnings = [warning('DIRTY_WORKING_TREE', 'Only the pinned commit is analyzed; uncommitted changes are excluded.')] if dirty else []
         if reader.run('rev-parse', 'HEAD').decode().strip() != sha:
             warnings.append(warning('WORKSPACE_REVISION_DIFFERS', 'The selected snapshot differs from workspace HEAD. Source line ranges refer to the selected snapshot.'))
@@ -83,8 +104,9 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     @app.get('/api/v1/health')
     @app.get('/api/v2/health')
     def health(request: Request):
-        return dict(status='ready', api_version=request.url.path.split('/')[2], engine_mode='git-python-sprint2',
-                    feature_schema_version=FEATURE_SCHEMA, pilot_model_enabled=pilot_scorer is not None)
+        return dict(status='ready', api_version=request.url.path.split('/api/')[1].split('/')[0],
+                    engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA,
+                    pilot_model_enabled=pilot_scorer is not None)
 
     @app.get('/api/v1/repository')
     @app.get('/api/v2/repository')
@@ -126,7 +148,7 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     @app.post('/api/v1/scans')
     @app.post('/api/v2/scans')
     def submit(body: Sprint2Request, background: BackgroundTasks, request: Request):
-        prefix = '/api/' + request.url.path.split('/')[2]
+        prefix = '/api/' + request.url.path.split('/api/')[1].split('/')[0]
         if body.repository_id != repository_id:
             return fail('REPOSITORY_MISMATCH', 'This service only scans its bound repository.')
         try:
@@ -162,7 +184,7 @@ def create_app(repository: Path, token: str, database: Path | None = None,
             return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
         if row['status']['status'] != 'completed':
             return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
-        if request.url.path.startswith('/api/v1/'):
+        if '/api/v1/' in request.url.path:
             if row['result']['extractor_version'] != EXTRACTOR_VERSION:
                 return fail('RESCAN_REQUIRED', 'Run a new scan to use the current function analysis contract.', 409)
             return public_result(row['result'])
@@ -237,6 +259,13 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                 'scores': scores,
             }
 
+    if github:
+        from backend.github_import import install_github_routes
+        install_github_routes(app, token, database.parent / "github", config, create_app, pilot_model)
+    from backend.scoring_routes import register_scoring_routes
+    register_scoring_routes(app, store, repository_id, pilot_scorer)
+    from backend.label_routes import register_label_routes
+    register_label_routes(app, store, repository, repository_id, config, label_checker, probability_mode)
     return app
 
 
@@ -249,10 +278,12 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--pilot-model', type=Path,
                         help='Explicit path to a trusted local pilot .joblib artifact')
+    parser.add_argument('--defect-probability', choices=('off', 'on'), default='on',
+                        help='v5 defect probability from user-confirmed bug-fix labels (passed holdout v5); off hides it')
     args = parser.parse_args()
     config = ExtractionConfig.model_validate_json(args.config.read_text(encoding='utf-8')) if args.config else ExtractionConfig()
-    app = create_app(args.repository, os.environ.get('GIRA_SESSION_TOKEN', ''), args.database,
-                     config, args.pilot_model)
+    app = create_app(args.repository, persistent_session_token(args.repository), args.database,
+                     config, args.pilot_model, probability_mode=args.defect_probability)
     uvicorn.run(app, host='127.0.0.1', port=args.port)
 
 

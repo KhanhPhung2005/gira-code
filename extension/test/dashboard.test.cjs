@@ -51,6 +51,7 @@ test('dashboard loads built assets and routes Scan through the extension host', 
   assert.deepEqual(commands.at(-1), ['gira.scan', 'HEAD']);
 });
 
+for (const session of ['', '/github/' + 'b'.repeat(32)]) {
 test('inspection requests only scanned paths and validates pinned source identity', async () => {
   const panel = DashboardPanel.show({ fsPath: path.resolve(__dirname, '..') });
   const originalFetch = global.fetch;
@@ -62,14 +63,17 @@ test('inspection requests only scanned paths and validates pinned source identit
   };
   try {
     panel.result({ scan_id: 'scan-1', full_commit_hash: 'a'.repeat(40), files: [{ path: 'sample.py' }] },
-      { fsPath: 'D:\\work\\repo' }, { endpoint: 'http://127.0.0.1:8765', token: 'secret' });
+      session ? undefined : { fsPath: 'D:\\work\\repo' }, { endpoint: 'http://127.0.0.1:8765' + session, token: 'secret' });
     await receive({ command: 'source', path: '../secret.py' });
     assert.equal(calls.length, 0);
     await receive({ command: 'source', path: 'sample.py' });
     assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'http://127.0.0.1:8765' + session + '/api/v1/scans/scan-1/source?path=sample.py');
     assert.match(calls[0].url, /\/api\/v1\/scans\/scan-1\/source\?path=sample.py$/);
     assert.equal(calls[0].options.headers.Authorization, 'Bearer secret');
     assert.equal(messages.at(-1).command, 'source');
     assert.equal(messages.at(-1).scanId, 'scan-1');
   } finally { global.fetch = originalFetch; }
 });
+
+}

@@ -15,6 +15,7 @@ test('service command stores token securely, uses workspace/revision, preserves 
     commands: { registerCommand: (id, callback) => { commands.set(id, callback); return { dispose() {} }; } },
     ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
     window: {
+      showQuickPick: async () => 'Workspace local',
       createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
       showInputBox: async options => { assert.equal(options.password, true); return 'test-secret'; },
       showInformationMessage: async message => infos.push(message),
@@ -26,7 +27,7 @@ test('service command stores token securely, uses workspace/revision, preserves 
   };
   const client = { ...require('../out/client'), scanService: async (options, folder, revision, update, signal) => {
     calls.push({ options, folder, revision });
-    update({ message: 'Đang kiểm tra repository…' });
+    update({ message: 'Checking repository…' });
     if (state === 'failure') throw new ServiceError('WORKER_FAILED');
     if (state === 'cancel') { cancel(); assert.equal(signal.aborted, true); throw new ServiceError('CANCELLED'); }
     return structuredClone(fixture);
@@ -47,11 +48,17 @@ test('service command stores token securely, uses workspace/revision, preserves 
   assert.equal(calls[0].folder, '/repo'); assert.equal(calls[0].revision, 'develop');
   assert.doesNotMatch(panels[0].webview.html, /DEMO \/ STUB|test-secret/);
   state = 'failure'; await commands.get('gira.scan')();
-  assert.match(panels[0].webview.html, /lượt quét trước/); assert.equal(errors.length, 1);
+  assert.match(panels[0].webview.html, /previous scan/); assert.equal(errors.length, 1);
   state = 'cancel'; await commands.get('gira.scan')();
-  assert.match(infos.at(-1), /dừng chờ/);
+  assert.match(infos.at(-1), /Stopped waiting/);
   state = 'success'; await commands.get('gira.scan')();
-  assert.doesNotMatch(panels[0].webview.html, /lượt quét trước/);
+  assert.doesNotMatch(panels[0].webview.html, /previous scan/);
+  api.window.showQuickPick = async () => 'GitHub URL';
+  api.window.showInputBox = async () => 'https://github.com/pallets/jinja';
+  api.workspace.workspaceFolders = undefined;
+  await commands.get('gira.scan')();
+  assert.equal(calls.at(-1).options.githubUrl, 'https://github.com/pallets/jinja');
+  assert.equal(calls.at(-1).folder, '');
   api.workspace.isTrusted = false;
   const before = calls.length; await commands.get('gira.scan')(); assert.equal(calls.length, before);
 });

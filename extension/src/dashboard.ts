@@ -1,6 +1,9 @@
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as os from 'node:os';
+import { fetchCandidates, fetchProbability, labelMessage, putLabel } from './labels';
+import { buildCsv, csvFileName, type CsvInput } from './csv';
 
 /** Hosts the 0.2 dashboard. API calls and the session token stay in the extension host. */
 export class DashboardPanel {
@@ -57,7 +60,45 @@ export class DashboardPanel {
             const document = await vscode.workspace.openTextDocument(uri);
             const line = Number.isSafeInteger(message.line) && message.line > 0 ? message.line - 1 : 0;
             await vscode.window.showTextDocument(document, { selection: new vscode.Range(line, 0, line, 0) });
-          } catch { void vscode.window.showWarningMessage(`GIRA: Không mở được ${relative}.`); }
+          } catch { void vscode.window.showWarningMessage(`GIRA: Could not open ${relative}.`); }
+          break;
+        }
+        case 'exportCsv':
+          await this.exportCsv();
+          break;
+        case 'bugfixCandidates': {
+          const access = this.sourceAccess;
+          if (!access) { this.post({ command: 'labelsError', message: 'Scan a real repository before labeling.' }); return; }
+          const result = await fetchCandidates(access);
+          this.post(result.ok ? { command: 'bugfixCandidates', scanId: access.scanId, candidates: result.value }
+            : { command: 'labelsError', scanId: access.scanId, code: result.error.code, message: result.error.message });
+          break;
+        }
+        case 'labelCommit': {
+          const access = this.sourceAccess;
+          const label = message.label;
+          if (!access || typeof message.commit !== 'string' || !(label === null || label === 'bugfix' || label === 'not_bugfix')) { return; }
+          let githubToken: string;
+          try {
+            // VS Code's built-in GitHub sign-in; the backend uses the token only to verify push permission.
+            const session = await vscode.authentication.getSession('github', ['repo'], { createIfNone: true });
+            githubToken = session.accessToken;
+          } catch {
+            this.post({ command: 'labelError', commit: message.commit, message: labelMessage('GITHUB_TOKEN_REQUIRED') });
+            return;
+          }
+          const result = await putLabel(access, message.commit, label, githubToken);
+          this.post(result.ok ? { command: 'labelSaved', scanId: access.scanId, ...result.value }
+            : { command: 'labelError', commit: message.commit, code: result.error.code, message: result.error.message });
+          break;
+        }
+        case 'defectProbability': {
+          const access = this.sourceAccess;
+          if (!access) { return; }
+          const result = await fetchProbability(access);
+          this.post(result.ok ? { command: 'defectProbability', scanId: access.scanId, probability: result.value }
+            : { command: 'defectProbabilityError', scanId: access.scanId, code: result.error.code, message: result.error.message,
+                details: result.error.details ?? {} });
           break;
         }
         case 'source': {
@@ -82,7 +123,7 @@ export class DashboardPanel {
             }
             this.post({ command: 'source', scanId: access.scanId, path: relative, content: source.content });
           } catch {
-            this.post({ command: 'sourceError', scanId: access.scanId, path: relative, message: 'Không đọc được mã nguồn tại commit đã quét. Kiểm tra backend hoặc quét lại.' });
+            this.post({ command: 'sourceError', scanId: access.scanId, path: relative, message: 'Could not read the source at the scanned commit. Check the backend or scan again.' });
           }
           break;
         }
@@ -90,9 +131,34 @@ export class DashboardPanel {
     });
   }
 
+  /** PB11: save the last result as CSV via the native Save dialog (outside the repo by default). */
+  async exportCsv(): Promise<void> {
+    const result = this.lastResult as (CsvInput & { workspace_path?: string }) | undefined;
+    if (!result || !Array.isArray(result.files) || typeof result.full_commit_hash !== 'string') {
+      this.post({ command: 'exportError', message: 'There is no scan result to export.' });
+      return;
+    }
+    const repository = this.scannedRoot ? path.basename(this.scannedRoot.fsPath)
+      : (result.workspace_path ?? '').replace(/\/+$/, '').split('/').pop() ?? 'repo';
+    const target = await vscode.window.showSaveDialog({
+      title: 'GIRA: Export CSV report', saveLabel: 'Save CSV', filters: { CSV: ['csv'] },
+      defaultUri: vscode.Uri.file(path.join(os.homedir(), csvFileName(repository, result.full_commit_hash))),
+    });
+    if (!target) { this.post({ command: 'exportCancelled' }); return; }
+    try {
+      const content = buildCsv(result);
+      await vscode.workspace.fs.writeFile(target, Buffer.from(content, 'utf8'));
+      const rows = content.split('\r\n').length - 2;
+      this.post({ command: 'exportDone', path: target.fsPath, rows });
+      void vscode.window.showInformationMessage(`GIRA: Saved CSV (${rows} rows) to ${target.fsPath}`);
+    } catch {
+      this.post({ command: 'exportError', message: 'Could not write the CSV file. Choose another folder or check write permission.' });
+    }
+  }
+
   post(message: unknown): void { void this.panel.webview.postMessage(message); }
   navigate(tab: string): void { this.panel.reveal(); this.post({ command: 'navigate', tab }); }
-  result(result: unknown, root: vscode.Uri, access?: { endpoint: string; token: string }): void {
+  result(result: unknown, root: vscode.Uri | undefined, access?: { endpoint: string; token: string }): void {
     this.scannedRoot = root;
     this.lastResult = result;
     const report = result as { scan_id: string; full_commit_hash: string; files: Array<{ path: string }> };
@@ -106,7 +172,7 @@ export class DashboardPanel {
     const root = path.join(extensionUri.fsPath, 'dist');
     const entry = path.join(root, 'extension.html');
     if (!fs.existsSync(entry)) {
-      return '<html><body>GIRA dashboard chưa được build. Chạy npm --prefix frontend run build:extension.</body></html>';
+      return '<html><body>The GIRA dashboard has not been built. Run npm --prefix frontend run build:extension.</body></html>';
     }
     const webview = this.panel.webview;
     const nonce = Math.random().toString(36).slice(2);

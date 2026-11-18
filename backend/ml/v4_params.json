@@ -1,0 +1,57 @@
+{
+  "model": "gira-defect-probability-v4",
+  "label_policy": "maintainer-fragment-bugfix-90d-v2",
+  "mu0": 0.08183508989460632,
+  "m": 4,
+  "beta": 1.3223866746853281,
+  "phi": 12,
+  "past_windows": 4,
+  "window_days": 90,
+  "label_lookback_days": 360,
+  "random_sample": 20,
+  "interval": 0.9,
+  "interval_draws": 4000,
+  "interval_seed": 7,
+  "phi_coverage": {
+    "2": {
+      "train": 0.9935483870967742,
+      "validation": 0.98
+    },
+    "3": {
+      "train": 0.9935483870967742,
+      "validation": 0.96
+    },
+    "5": {
+      "train": 0.9806451612903225,
+      "validation": 0.96
+    },
+    "8": {
+      "train": 0.967741935483871,
+      "validation": 0.94
+    },
+    "12": {
+      "train": 0.967741935483871,
+      "validation": 0.94
+    },
+    "20": {
+      "train": 0.9419354838709677,
+      "validation": 0.9
+    },
+    "30": {
+      "train": 0.9354838709677419,
+      "validation": 0.86
+    },
+    "50": {
+      "train": 0.896774193548387,
+      "validation": 0.82
+    },
+    "80": {
+      "train": 0.8451612903225807,
+      "validation": 0.8
+    },
+    "120": {
+      "train": 0.8064516129032258,
+      "validation": 0.78
+    }
+  }
+}
