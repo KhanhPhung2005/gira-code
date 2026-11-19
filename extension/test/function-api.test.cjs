@@ -88,9 +88,9 @@ test('function contract rejects invalid identity, evidence, percentile and cover
   assert.throws(()=>parseManifest(manifest,id,repo,sha),e=>e.code==='INVALID_RESPONSE');
 });
 test('report distinguishes empty, partial, failed and skipped, and escapes warning details',()=>{
-  for(const [state,reason,text] of [['completed','NO_FUNCTIONS','Không tìm thấy function'],
-    ['partial','INCOMPLETE_FUNCTION_ANALYSIS','chưa đầy đủ'],['failed','ALL_FILES_SYNTAX_ERROR','Không thể phân tích'],
-    ['not_run','ALL_FILES_SKIPPED','Không có file đủ điều kiện']]) {
+  for(const [state,reason,text] of [['completed','NO_FUNCTIONS','No functions found'],
+    ['partial','INCOMPLETE_FUNCTION_ANALYSIS','partial'],['failed','ALL_FILES_SYNTAX_ERROR','Unable to analyze'],
+    ['not_run','ALL_FILES_SKIPPED','No eligible files']]) {
     const {manifest}=data();manifest.functions=[];
     manifest.function_analysis={...manifest.function_analysis,function_analysis_status:state,reason,total_functions:0};
     manifest.warnings=[{message:'<script>',file_path:'<file>',next_action:'<fix>'}];

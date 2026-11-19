@@ -23,7 +23,7 @@ test('empty results render an explicit empty state', async () => {
   assert.deepEqual(result.files, []);
   assert.equal(states.at(-1).processed_files, 0);
   assert.equal(states.at(-1).total_files, 0);
-  assert.match(renderReport(result, 'workspace'), /Không có file Python/);
+  assert.match(renderReport(result, 'workspace'), /No Python files found/);
 });
 
 test('worker failure reports failed and rejects instead of showing success', async () => {
@@ -40,7 +40,7 @@ test('report escapes untrusted names and clearly labels sample data', async () =
   assert.doesNotMatch(html, /<script>|<img|<svg/);
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /DEMO \/ STUB/);
-  assert.match(html, /Chưa có/);
+  assert.match(html, /None/);
 });
 
 test('registered command handles no workspace, success, duplicate scans, failure recovery and picker cancellation', async () => {
@@ -56,7 +56,7 @@ test('registered command handles no workspace, success, duplicate scans, failure
     workspace: { workspaceFolders: undefined, getConfiguration: () => ({ get: key => key === 'mode' ? 'stub' : scenario }) },
     ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
     window: {
-      showQuickPick: async () => 'Workspace local',
+      showQuickPick: async () => 'Local Workspace',
       createOutputChannel: () => ({ appendLine: line => logs.push(line), dispose() {} }),
       showWarningMessage: async message => warnings.push(message),
       showErrorMessage: async message => errors.push(message),
@@ -92,11 +92,11 @@ test('registered command handles no workspace, success, duplicate scans, failure
   scenario = 'failure';
   await scan();
   assert.equal(errors.length, 1);
-  assert.match(panels[0].webview.html, /báo cáo của lượt quét trước/);
+  assert.match(panels[0].webview.html, /report from previous scan/);
   assert.match(panels[0].webview.html, /sample.py/);
   scenario = 'empty';
   await scan();
-  assert.match(panels[0].webview.html, /Không có file Python/);
+  assert.match(panels[0].webview.html, /No Python files found/);
   assert.equal(panels.length, 1);
   api.workspace.workspaceFolders = [folder, { name: 'second', uri: {} }];
   const beforeCancel = logs.length;

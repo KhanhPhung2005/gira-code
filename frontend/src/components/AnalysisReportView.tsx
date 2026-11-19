@@ -22,14 +22,14 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
   result,
   onNewScan
 }) => {
-  // Sắp xếp các file theo Churn giảm dần (Chỉ số rủi ro biến động chính của Sprint 1)
+  // Sort files by descending Churn (Primary code churn risk metric for Sprint 1)
   const sortedFiles = [...result.files].sort((a, b) => b.churn - a.churn);
 
   const totalAdded = result.files.reduce((acc, f) => acc + f.added_lines, 0);
   const totalDeleted = result.files.reduce((acc, f) => acc + f.deleted_lines, 0);
   const totalChurn = result.files.reduce((acc, f) => acc + f.churn, 0);
 
-  // Xuất file CSV chuẩn yêu cầu FR-11 cho Sprint 1
+  // Export CSV report compliant with FR-11 requirements
   const handleExportCSV = () => {
     const headers = [
       "file_path", 
@@ -69,7 +69,7 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      {/* Header Sprint 1 Báo cáo */}
+      {/* Sprint 1 Report Header */}
       <div className="gira-card">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
           <div>
@@ -106,27 +106,27 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
           </div>
         </div>
 
-        {/* 3 Thẻ thống kê tổng quan của Sprint 1 */}
+        {/* 3 Summary metric cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4">
           <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Tổng dòng biến động (Churn)</span>
+            <span className="text-[11px] text-slate-400 font-medium block">Total Churn Lines</span>
             <span className="text-xl font-bold text-sky-400 font-mono mt-0.5 block flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-sky-400" />
-              {totalChurn.toLocaleString()} dòng
+              {totalChurn.toLocaleString()} lines
             </span>
             <span className="text-[10px] text-slate-500 font-mono mt-1 block">
-              +{totalAdded} thêm / -{totalDeleted} xóa
+              +{totalAdded} added / -{totalDeleted} deleted
             </span>
           </div>
 
           <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Số File Python phân tích</span>
+            <span className="text-[11px] text-slate-400 font-medium block">Analyzed Python Files</span>
             <span className="text-xl font-bold text-white font-mono mt-0.5 block flex items-center gap-2">
               <FileCode className="w-4 h-4 text-emerald-400" />
               {result.files.length} files
             </span>
             <span className="text-[10px] text-slate-500 font-mono mt-1 block">
-              Không tính file test/unsupported
+              Excluding test/unsupported files
             </span>
           </div>
 
@@ -141,40 +141,39 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
           </div>
         </div>
 
-        {/* Chú thích phạm vi Sprint 1 minh bạch theo NFR-06 */}
+        {/* Sprint 1 Scope Note per NFR-06 */}
         <div className="mt-4 p-3 bg-sky-950/20 rounded-lg border border-sky-800/40 flex items-start gap-2.5 text-xs text-slate-300">
           <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <strong className="text-sky-300 font-semibold block">Phạm vi Sprint 1 (Git History Mining Prototype):</strong>
+            <strong className="text-sky-300 font-semibold block">Sprint 1 Scope (Git History Mining Prototype):</strong>
             <p className="text-[11px] text-slate-300 leading-relaxed">
-              Dữ liệu hiển thị bên dưới là các chỉ số Git thật 100% được trích xuất trực tiếp từ Backend của Dương. Theo đúng kế hoạch đồ án, 
-              <strong> Mô hình ML dự đoán rủi ro (Sprint 3)</strong> và <strong> Phân tích hàm & AST (Sprint 4)</strong> sẽ được tích hợp ở các sprint tiếp theo.
+              Metrics displayed below represent 100% live Git repository indicators extracted from backend services.
             </p>
           </div>
         </div>
 
-        {/* Cảnh báo Dirty Working Tree nếu có */}
+        {/* Dirty Working Tree Warning */}
         {result.warnings && result.warnings.length > 0 && (
           <div className="mt-3 p-3 bg-amber-950/20 rounded-lg border border-amber-600/30 flex items-start gap-2.5 text-xs text-amber-200">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-amber-300 block">Cảnh báo: {result.warnings[0].code}</span>
+              <span className="font-semibold text-amber-300 block">Warning: {result.warnings[0].code}</span>
               <p className="text-[11px] text-amber-200/90 mt-0.5">{result.warnings[0].message}</p>
             </div>
           </div>
         )}
       </div>
 
-      {/* Bảng xếp hạng File theo Git Churn (Sprint 1 Baseline) */}
+      {/* File Ranking by Git Churn */}
       <div className="gira-card">
         <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
           <div>
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-2">
               <Layers className="w-4 h-4 text-sky-400" />
-              Bảng xếp hạng File theo mức độ biến động (Code Churn)
+              File Ranking by Code Churn
             </h2>
             <span className="text-[11px] text-slate-400">
-              Chỉ số nền tảng của Sprint 1 theo nghiên cứu của Nagappan & Ball (ICSE 2005)
+              Foundational metric based on Nagappan &amp; Ball (ICSE 2005)
             </span>
           </div>
           <span className="badge badge-blue">Sprint 1 Real Data</span>
@@ -185,12 +184,12 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
             <thead>
               <tr>
                 <th className="w-10">#</th>
-                <th>Đường dẫn File (Path)</th>
-                <th className="text-right">Dòng thêm (+)</th>
-                <th className="text-right">Dòng xóa (-)</th>
-                <th className="text-right">Độ biến động (Churn)</th>
-                <th className="text-center">Số Commits</th>
-                <th className="text-center">Số Tác giả</th>
+                <th>File Path</th>
+                <th className="text-right">Added (+)</th>
+                <th className="text-right">Deleted (-)</th>
+                <th className="text-right">Churn</th>
+                <th className="text-center">Commits</th>
+                <th className="text-center">Authors</th>
               </tr>
             </thead>
             <tbody>

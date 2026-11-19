@@ -144,7 +144,7 @@ test('closing removes Problems; external edits while closed are revalidated on r
   vscode.window.visibleTextEditors=[];
   assert.equal(diagnostics.has(u.toString()),false);
   assert.equal([...local.marks.values()].flat().length,0);
-  // Các thay đổi trên ổ đĩa ngoài không tạo ra sự kiện onDidChangeTextDocument đối với một tập tin đã đóng.
+  // External disk changes do not trigger onDidChangeTextDocument for closed files.
   const reopened=editor(document(u,'# changed outside editor\n'+content));
   vscode.window.visibleTextEditors=[reopened];visibleChange([reopened]);await flush();
   assert.equal(diagnostics.has(u.toString()),false);
@@ -170,7 +170,7 @@ test('late response for closed document cannot overwrite reopened document diagn
   const reopened=editor(document(u,content));
   vscode.window.visibleTextEditors=[reopened];visibleChange([reopened]);await flush();
   assert.equal(diagnostics.get(u.toString()).length,1);
-  // Hàm gọi lại của trình chỉnh sửa cũ không được phép xóa các thông tin chẩn đoán hợp lệ của tài liệu mới.
+  // Stale callbacks from old editor must not clear valid diagnostics for reopened document.
   visibleChange([local]);await flush();
   assert.equal(diagnostics.get(u.toString()).length,1);
  }finally{c.dispose();global.fetch=originalFetch;}

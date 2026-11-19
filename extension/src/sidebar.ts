@@ -23,24 +23,24 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
       small{font-size:9px;opacity:.7;font-family:monospace}#workspace{font:10px monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px;border:1px solid var(--vscode-panel-border)}
       footer{position:fixed;bottom:8px;left:8px;right:8px;border-top:1px solid var(--vscode-panel-border);padding-top:10px;color:var(--vscode-descriptionForeground);font-size:10px}
       footer div{display:flex;justify-content:space-between;margin:3px 0}</style></head><body>
-      <h2>GIRA INSPECTOR</h2><div id="workspace">Chưa mở workspace</div><h3>WEBVIEW MODULES</h3>
+      <h2>GIRA INSPECTOR</h2><div id="workspace">No workspace open</div><h3>WEBVIEW MODULES</h3>
       <button data-tab="setup" class="active"><span>1. Setup &amp; Scan</span><small id="setup-state">CONFIG</small></button>
       <button data-tab="progress"><span>2. Scan Progress</span><small id="progress-state">—</small></button>
       <button data-tab="report"><span>3. Analysis Report</span><small id="report-state">—</small></button>
       <button data-tab="inspection"><span>4. Code &amp; Inspection</span><small id="inspection-state">—</small></button>
       <button data-tab="diagnostics"><span>5. Diagnostics &amp; Warnings</span><small id="diagnostics-state">—</small></button>
       <button data-tab="warnings"><span>6. Code Warnings</span><small id="warnings-state">—</small></button>
-      <footer><div><span>ENGINE</span><span>Git + Python AST</span></div><div><span>ML</span><span id="ml-state">Chưa bật</span></div></footer>
+      <footer><div><span>ENGINE</span><span>Git + Python AST</span></div><div><span>ML</span><span id="ml-state">Disabled</span></div></footer>
       <script nonce="${nonce}">const vscode=acquireVsCodeApi();
       document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(item=>item.classList.remove('active'));button.classList.add('active');vscode.postMessage({command:'navigate',tab:button.dataset.tab})});
       window.addEventListener('message',event=>{const m=event.data;if(!m||!m.command)return;
-      if(m.command==='workspace')document.getElementById('workspace').textContent=m.path||'Chưa mở workspace';
+      if(m.command==='workspace')document.getElementById('workspace').textContent=m.path||'No workspace open';
       if(m.command==='state'){document.getElementById('progress-state').textContent=m.scanning?'RUNNING':m.error?'ERROR':m.hasResult?'DONE':'—';
       document.getElementById('report-state').textContent=m.files==null?'—':m.files+' FILES';
       document.getElementById('inspection-state').textContent=m.functions==null?'—':m.functions+' FUNCS';
       document.getElementById('diagnostics-state').textContent=m.warnings+' ISSUES';
       const ws=document.getElementById('warnings-state');if(ws)ws.textContent=m.hasResult?'ACTIVE':'—';
-      document.getElementById('ml-state').textContent=m.pilot?'Pilot chưa kiểm định':'Chưa bật';}});
+      document.getElementById('ml-state').textContent=m.pilot?'Uncalibrated Pilot':'Disabled';}});
       vscode.postMessage({command:'ready'});</script></body></html>`;
     view.webview.onDidReceiveMessage(message => {
       if (message?.command === 'ready') {

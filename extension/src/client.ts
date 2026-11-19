@@ -8,33 +8,33 @@ export class ServiceError extends Error {
 export function explainError(error: unknown): string {
   const code = error instanceof ServiceError ? error.code : 'CONNECTION_FAILED';
   const messages: Record<string, string> = {
-    GITHUB_IMPORT_UNAVAILABLE: 'Backend đang chạy chưa cung cấp API nhập GitHub. Khởi động lại backend.sprint2_api từ thư mục gira-code đã cập nhật.',
-    GITHUB_URL_INVALID: 'Nhập URL https://github.com/owner/repo.',
-    GITHUB_IMPORT_FAILED: 'Không tải được repo public từ GitHub. Kiểm tra URL, mạng và Git trên máy backend.',
-    RESCAN_REQUIRED: 'Báo cáo dùng phiên bản cũ. Hãy chạy Scan mới.',
-    INVALID_CURSOR: 'Trang function không còn hợp lệ. Hãy chạy Scan để tải lại báo cáo.',
-    TOKEN_INVALID: 'Token không hợp lệ. Chạy GIRA: Set Session Token rồi nhập token của backend.',
-    WORKSPACE_NOT_GIT: 'Thư mục backend đang phục vụ không phải Git repository.',
-    REPOSITORY_MISMATCH: 'Workspace không khớp repository của backend. Mở đúng Git root hoặc khởi động backend với --repository đúng thư mục.',
-    REVISION_INVALID: 'Revision không tồn tại hoặc repository chưa có commit. Kiểm tra gira.revision.',
-    VALIDATION_ERROR: 'Yêu cầu không hợp lệ. Kiểm tra revision và phiên bản backend.',
-    WORKER_FAILED: 'Backend trích xuất thất bại. Kiểm tra log backend rồi quét lại.',
-    SCAN_NOT_FOUND: 'Lượt quét không còn tồn tại; backend có thể đã khởi động lại. Hãy quét lại.',
-    RESULT_NOT_READY: 'Kết quả chưa sẵn sàng. Hãy thử quét lại.',
-    REQUEST_TIMEOUT: 'Backend phản hồi quá chậm. Kiểm tra dịch vụ rồi thử lại.',
-    SCAN_TIMEOUT: 'Đã hết thời gian chờ kết quả. Backend có thể vẫn đang quét.',
-    CANCELLED: 'Đã dừng chờ kết quả. Backend có thể vẫn đang quét.',
-    INVALID_RESPONSE: 'Phản hồi backend không đúng contract GIRA. Kiểm tra phiên bản dịch vụ.',
-    INVALID_CONFIG: 'Cấu hình không hợp lệ. Backend phải dùng http://127.0.0.1:<port> và thời gian chờ phải lớn hơn 0.',
-    CONNECTION_FAILED: 'Không kết nối được backend. Kiểm tra dịch vụ local đã chạy và cổng kết nối.',
-    SCAN_BUSY: 'Đã có lượt quét đang chạy cho repository này. Chờ hoàn tất rồi thử lại.',
-    SCAN_INTERRUPTED: 'Dịch vụ đã dừng trước khi quét xong. Hãy bắt đầu lượt quét mới.',
-    HISTORY_LIMIT: 'Lịch sử vượt giới hạn cấu hình. Kiểm tra max_commits trong cấu hình backend.',
-    SOURCE_LIMIT: 'Tổng dung lượng source vượt giới hạn cấu hình.',
-    FILE_LIMIT: 'Số file Python vượt giới hạn cấu hình.',
-    GIT_READ_FAILED: 'Không đọc được Git object/lịch sử. Kiểm tra repository có đầy đủ dữ liệu.',
+    GITHUB_IMPORT_UNAVAILABLE: 'Current backend does not support GitHub import API. Restart backend.sprint2_api from the updated gira-code repository.',
+    GITHUB_URL_INVALID: 'Enter URL https://github.com/owner/repo.',
+    GITHUB_IMPORT_FAILED: 'Failed to download public repository from GitHub. Check URL, network connection, and Git on backend machine.',
+    RESCAN_REQUIRED: 'Report uses an outdated version. Please run a new scan.',
+    INVALID_CURSOR: 'Function pagination cursor is invalid. Please run a new scan to reload the report.',
+    TOKEN_INVALID: 'Invalid session token. Run GIRA: Set Session Token and enter backend token.',
+    WORKSPACE_NOT_GIT: 'Directory served by backend is not a Git repository.',
+    REPOSITORY_MISMATCH: 'Workspace does not match backend repository. Open the correct Git root or restart backend with matching --repository.',
+    REVISION_INVALID: 'Revision does not exist or repository has no commits. Check gira.revision.',
+    VALIDATION_ERROR: 'Invalid request. Check revision and backend version.',
+    WORKER_FAILED: 'Backend extraction failed. Check backend logs and retry scan.',
+    SCAN_NOT_FOUND: 'Scan no longer exists; backend may have restarted. Please run a new scan.',
+    RESULT_NOT_READY: 'Results are not ready yet. Please retry scan.',
+    REQUEST_TIMEOUT: 'Backend responded too slowly. Check service and try again.',
+    SCAN_TIMEOUT: 'Scan timed out waiting for results. Backend may still be processing.',
+    CANCELLED: 'Scan waiting cancelled. Backend may still be processing.',
+    INVALID_RESPONSE: 'Backend response does not conform to GIRA contract. Check service version.',
+    INVALID_CONFIG: 'Invalid configuration. Backend must use http://127.0.0.1:<port> and timeout must be positive.',
+    CONNECTION_FAILED: 'Cannot connect to backend. Verify local service is running and port is correct.',
+    SCAN_BUSY: 'A scan is already running for this repository. Please wait for completion.',
+    SCAN_INTERRUPTED: 'Service stopped before scan finished. Please start a new scan.',
+    HISTORY_LIMIT: 'Git history exceeds configured limit. Check max_commits in backend configuration.',
+    SOURCE_LIMIT: 'Total source code size exceeds configured limit.',
+    FILE_LIMIT: 'Python file count exceeds configured limit.',
+    GIT_READ_FAILED: 'Failed to read Git objects or history. Ensure repository data is complete.',
   };
-  const message = messages[code] ?? 'Backend trả lỗi. Kiểm tra dịch vụ và thử lại.';
+  const message = messages[code] ?? 'Backend returned an error. Check service and try again.';
   return error instanceof ServiceError && error.context ? message + ' [' + error.context + ']' : message;
 }
 export function normalizeEndpoint(value: string): string {
@@ -149,19 +149,19 @@ export async function scanService(options: ClientOptions, workspacePath: string,
   }
   try {
     if (options.githubUrl) {
-      report({ message: 'Đang tải repository GitHub…' });
+      report({ message: 'Downloading GitHub repository…' });
       const imported = await request('/api/v1/github/repositories', { url: options.githubUrl }, 100000);
       if (!(object(imported) && typeof imported.session_id === 'string' && /^[a-f0-9]{32}$/.test(imported.session_id))) {
         throw new ServiceError('INVALID_RESPONSE', 'POST /api/v1/github/repositories; session_id must contain 32 hexadecimal characters');
       }
       prefix = `/github/${imported.session_id}/api/${version}`;
-      report({ message: 'Đã tải repository GitHub.', githubSessionId: imported.session_id });
+      report({ message: 'GitHub repository downloaded.', githubSessionId: imported.session_id });
     }
-    report({ message: 'Đang kết nối backend…' });
+    report({ message: 'Connecting to backend…' });
     const health = await request(`${prefix}/health`);
     requireValid(health?.status === 'ready' && health.api_version === version && (health.engine_mode === 'git-python-sprint2' || (version === 'v1' && health.engine_mode === 'git-metrics-prototype')));
     const sprint2 = health.engine_mode === 'git-python-sprint2';
-    report({ message: 'Đang kiểm tra repository…' });
+    report({ message: 'Verifying repository…' });
     const repository = await request(`${prefix}/repository`);
     requireValid(object(repository) && uuid(repository.repository_id) && typeof repository.root_path === 'string');
     warnings(repository.warnings);
@@ -173,19 +173,19 @@ export async function scanService(options: ClientOptions, workspacePath: string,
     if (process.platform === 'win32') { selected = selected.toLowerCase(); bound = bound.toLowerCase(); }
     if (selected !== bound) { throw new ServiceError('REPOSITORY_MISMATCH'); }
     }
-    report({ message: 'Repository hợp lệ. Đang kiểm tra revision và gửi yêu cầu…' });
+    report({ message: 'Repository verified. Checking revision and dispatching request…' });
     const accepted = await request(`${prefix}/scans`, { repository_id: repository.repository_id, revision,
       model_id: 'git-metrics-only', configuration_id: sprint2 ? 'python-sprint2-v2' : 'python-mvp-v1', reuse_completed: true });
     requireValid(object(accepted) && uuid(accepted.scan_id) && sha(accepted.full_commit_hash) &&
       ((accepted.status === 'accepted' && accepted.reused === false) || (accepted.status === 'completed' && accepted.reused === true)));
     // Construct routes locally; never forward the bearer token to response-provided URLs.
     const route = `${prefix}/scans/${accepted.scan_id}`;
-    if (accepted.reused) { report({ message: 'Đang lấy kết quả đã có cho commit này…' }); }
-    else { report({ message: 'Đã nhận yêu cầu quét.' }); }
+    if (accepted.reused) { report({ message: 'Retrieving cached results for this commit…' }); }
+    else { report({ message: 'Scan request accepted.' }); }
     while (true) {
       const status = parseStatus(await request(route), accepted.scan_id);
       if (sprint2 && version === 'v1' && status.status === 'completed') {
-        report({ message: 'Trích xuất hoàn tất. Đang tải báo cáo và function…' });
+        report({ message: 'Extraction completed. Loading report and functions…' });
       } else { report({ message: progressMessage(status), status }); }
       if (status.status === 'completed') { break; }
       if (status.status === 'failed' || status.status === 'timed_out') { throw new ServiceError(status.error?.code ?? 'WORKER_FAILED'); }
@@ -201,7 +201,7 @@ export async function scanService(options: ClientOptions, workspacePath: string,
       const filePaths = new Set(result.files.map(file => file.path));
       let cursor: string | null = null;
       do {
-        report({ message: `Đang tải function: ${items.length}/${result.function_analysis!.total_functions}…` });
+        report({ message: `Loading functions: ${items.length}/${result.function_analysis!.total_functions}…` });
         const page = parseFunctionPage(await request(`${route}/functions?limit=100${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`),
           result.scan_id, result.full_commit_hash, result.function_analysis!, filePaths);
         requireValid(page.items.length <= 100);
@@ -224,17 +224,17 @@ export async function scanService(options: ClientOptions, workspacePath: string,
         requireValid(items.filter(fn => fn.file_path === file.path).length === (file.function_count ?? 0));
       }
       result.functions = items;
-      report({ message: `Đã tải ${items.length} function.` });
+      report({ message: `Loaded ${items.length} functions.` });
     }
     controller.signal.throwIfAborted();
     return result;
   } finally { clearTimeout(deadline); signal.removeEventListener('abort', abort); }
 }
 export function progressMessage(status: ScanStatus): string {
-  const title = { accepted: 'Đã nhận yêu cầu', running: 'Đang trích xuất dữ liệu Git…', completed: 'Quét hoàn tất', failed: 'Quét thất bại', timed_out: 'Quét quá thời hạn' }[status.status];
+  const title = { accepted: 'Request accepted', running: 'Extracting Git data…', completed: 'Scan completed', failed: 'Scan failed', timed_out: 'Scan timed out' }[status.status];
   const percent = status.progress_percent == null ? '' : ` ${status.progress_percent}%`;
-  const files = status.total_files == null ? '' : ` (${status.processed_files}/${status.total_files} file)`;
-  const dirty = status.warnings?.some(w => w.code === 'DIRTY_WORKING_TREE') ? ' — Có thay đổi chưa commit; chỉ phân tích commit đã chọn.' : '';
+  const files = status.total_files == null ? '' : ` (${status.processed_files}/${status.total_files} files)`;
+  const dirty = status.warnings?.some(w => w.code === 'DIRTY_WORKING_TREE') ? ' — Uncommitted changes detected; analyzing selected commit only.' : '';
   return title + percent + files + dirty;
 }
 

@@ -83,7 +83,7 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
                 className="btn-primary text-xs px-5 py-2 flex items-center gap-2"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Open GIRA Inspector (Vào giao diện quét)</span>
+                <span>Open GIRA Inspector</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
 
@@ -281,10 +281,10 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
               Getting Started in 30 Seconds
             </h3>
             <ol className="list-decimal pl-5 space-y-1.5 text-xs text-slate-300 leading-relaxed">
-              <li>Mở bất kỳ local Python repository nào đã khởi tạo Git trong VS Code.</li>
-              <li>Kiểm tra trạng thái kết nối daemon nội bộ tại <code className="bg-black/40 text-sky-300 px-1 py-0.5 rounded">127.0.0.1:8765</code>.</li>
-              <li>Bấm nút <strong>"Open GIRA Inspector"</strong> để vào màn hình cấu hình và bấm <strong>Analyze Revision</strong>.</li>
-              <li>Xem bảng xếp hạng rủi ro file và xuất báo cáo CSV theo chuẩn FR-11!</li>
+              <li>Open any local Python repository initialized with Git in VS Code.</li>
+              <li>Verify the local daemon connection status at <code className="bg-black/40 text-sky-300 px-1 py-0.5 rounded">127.0.0.1:8765</code>.</li>
+              <li>Click <strong>"Open GIRA Inspector"</strong> to enter the setup screen and click <strong>Scan repository</strong>.</li>
+              <li>Inspect defect risk rankings and export CSV reports compliant with FR-11!</li>
             </ol>
           </div>
         </div>
@@ -373,17 +373,17 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
           <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
             <div className="p-3 bg-slate-900/80 rounded border border-slate-800 space-y-1">
               <strong className="text-emerald-400 font-bold block">1. 100% Local-First Execution:</strong>
-              <p>Mã nguồn dự án không bao giờ gửi ra ngoài mạng internet hay các dịch vụ đám mây công cộng. Phân tích hoàn toàn cục bộ trên máy lập trình viên.</p>
+              <p>Source code is never transmitted outside your local machine or to public cloud providers. All analysis runs locally in your workspace.</p>
             </div>
 
             <div className="p-3 bg-slate-900/80 rounded border border-slate-800 space-y-1">
               <strong className="text-sky-400 font-bold block">2. Loopback Service &amp; Session Token:</strong>
-              <p>Daemon chỉ bind cổng cục bộ <code className="font-mono bg-black/40 px-1 py-0.5 rounded text-sky-300">127.0.0.1:8765</code>. Mọi request đều kiểm tra Bearer token ngẫu nhiên theo session.</p>
+              <p>Daemon binds exclusively to local loopback <code className="font-mono bg-black/40 px-1 py-0.5 rounded text-sky-300">127.0.0.1:8765</code>. Every request verifies an ephemeral session Bearer token.</p>
             </div>
 
             <div className="p-3 bg-slate-900/80 rounded border border-slate-800 space-y-1">
               <strong className="text-purple-400 font-bold block">3. Static Read-Only Safety:</strong>
-              <p>GIRA chỉ đọc lịch sử Git và phân tích AST tĩnh, tuyệt đối không thực thi các file build, hooks, tests hoặc script nguy hiểm trong repository.</p>
+              <p>GIRA only inspects Git history and static Python ASTs; it never executes build scripts, hooks, tests, or untrusted code in the target repository.</p>
             </div>
           </div>
         </div>

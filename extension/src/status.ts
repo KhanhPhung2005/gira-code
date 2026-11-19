@@ -14,7 +14,7 @@ export class GiraStatusBar implements vscode.Disposable {
     this.backend = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
     this.activity.command = 'gira.showReport';
     this.backend.command = 'gira.showReport';
-    this.activity.tooltip = 'Mở bảng điều khiển GIRA';
+    this.activity.tooltip = 'Open GIRA Dashboard';
     this.activity.show();
     this.backend.show();
     this.ready();
@@ -29,34 +29,34 @@ export class GiraStatusBar implements vscode.Disposable {
   }
 
   ready(): void {
-    this.activity.text = vscode.workspace.workspaceFolders?.length ? '$(shield) GIRA: Sẵn sàng' : '$(shield) GIRA: Mở Git root';
+    this.activity.text = vscode.workspace.workspaceFolders?.length ? '$(shield) GIRA: Ready' : '$(shield) GIRA: Open Git root';
   }
 
-  scanning(): void { this.activity.text = '$(sync~spin) GIRA: Đang quét'; }
-  failed(): void { this.activity.text = '$(warning) GIRA: Lỗi quét'; }
+  scanning(): void { this.activity.text = '$(sync~spin) GIRA: Scanning'; }
+  failed(): void { this.activity.text = '$(warning) GIRA: Scan Error'; }
 
   async refresh(): Promise<void> {
     const generation = ++this.generation;
     const config = vscode.workspace.getConfiguration('gira');
     if (config.get<string>('mode', 'service') === 'stub') {
       this.backend.text = '$(beaker) BE: Demo';
-      this.backend.tooltip = 'Đang dùng dữ liệu mẫu; chưa kết nối backend';
+      this.backend.tooltip = 'Using mock data; backend not connected';
       return;
     }
     let endpoint: string;
     try { endpoint = normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765')); }
     catch {
-      this.backend.text = '$(error) BE: Cấu hình sai';
-      this.backend.tooltip = 'Kiểm tra gira.serviceUrl';
+      this.backend.text = '$(error) BE: Config Error';
+      this.backend.tooltip = 'Check gira.serviceUrl';
       return;
     }
-    this.backend.text = '$(sync~spin) BE: Đang kiểm tra';
+    this.backend.text = '$(sync~spin) BE: Checking...';
     this.backend.tooltip = endpoint;
     const token = await this.secrets.get(`session:${endpoint}`);
     if (generation !== this.generation) { return; }
     if (!token) {
-      this.backend.text = '$(key) BE: Nhập token';
-      this.backend.tooltip = `Chưa lưu session token cho ${endpoint}`;
+      this.backend.text = '$(key) BE: Enter Token';
+      this.backend.tooltip = `No session token saved for ${endpoint}`;
       return;
     }
     const controller = new AbortController();
@@ -67,28 +67,28 @@ export class GiraStatusBar implements vscode.Disposable {
       });
       if (generation !== this.generation) { return; }
       if (response.status === 401) {
-        this.backend.text = '$(key) BE: Token sai';
-        this.backend.tooltip = `Token bị từ chối tại ${endpoint}`;
+        this.backend.text = '$(key) BE: Invalid Token';
+        this.backend.tooltip = `Token rejected by ${endpoint}`;
       } else if (response.ok) {
         const health: unknown = await response.json();
         if (generation !== this.generation) { return; }
         if (health && typeof health === 'object' &&
             (health as Record<string, unknown>).status === 'ready' &&
             (health as Record<string, unknown>).engine_mode === 'git-python-sprint2') {
-          this.backend.text = '$(plug) BE: Đã kết nối';
-          this.backend.tooltip = `Backend GIRA sẵn sàng tại ${endpoint}`;
+          this.backend.text = '$(plug) BE: Connected';
+          this.backend.tooltip = `GIRA backend ready at ${endpoint}`;
         } else {
-          this.backend.text = '$(warning) BE: Sai phiên bản';
-          this.backend.tooltip = 'Health không phải backend.sprint2_api hiện hành';
+          this.backend.text = '$(warning) BE: Version Mismatch';
+          this.backend.tooltip = 'Health endpoint is not current backend.sprint2_api';
         }
       } else {
-        this.backend.text = '$(warning) BE: Lỗi phản hồi';
-        this.backend.tooltip = `${endpoint} trả HTTP ${response.status}`;
+        this.backend.text = '$(warning) BE: Response Error';
+        this.backend.tooltip = `${endpoint} returned HTTP ${response.status}`;
       }
     } catch {
       if (generation !== this.generation) { return; }
-      this.backend.text = '$(debug-disconnect) BE: Mất kết nối';
-      this.backend.tooltip = `Không liên hệ được ${endpoint}`;
+      this.backend.text = '$(debug-disconnect) BE: Disconnected';
+      this.backend.tooltip = `Cannot reach ${endpoint}`;
     } finally { clearTimeout(timeout); }
   }
 

@@ -27,7 +27,7 @@ test('service command stores token securely, uses workspace/revision, preserves 
   };
   const client = { ...require('../out/client'), scanService: async (options, folder, revision, update, signal) => {
     calls.push({ options, folder, revision });
-    update({ message: 'Đang kiểm tra repository…' });
+    update({ message: 'Verifying repository…' });
     if (state === 'failure') throw new ServiceError('WORKER_FAILED');
     if (state === 'cancel') { cancel(); assert.equal(signal.aborted, true); throw new ServiceError('CANCELLED'); }
     return structuredClone(fixture);
@@ -48,11 +48,11 @@ test('service command stores token securely, uses workspace/revision, preserves 
   assert.equal(calls[0].folder, '/repo'); assert.equal(calls[0].revision, 'develop');
   assert.doesNotMatch(panels[0].webview.html, /DEMO \/ STUB|test-secret/);
   state = 'failure'; await commands.get('gira.scan')();
-  assert.match(panels[0].webview.html, /lượt quét trước/); assert.equal(errors.length, 1);
+  assert.match(panels[0].webview.html, /report from previous scan/); assert.equal(errors.length, 1);
   state = 'cancel'; await commands.get('gira.scan')();
-  assert.match(infos.at(-1), /dừng chờ/);
+  assert.match(infos.at(-1), /cancelled/);
   state = 'success'; await commands.get('gira.scan')();
-  assert.doesNotMatch(panels[0].webview.html, /lượt quét trước/);
+  assert.doesNotMatch(panels[0].webview.html, /report from previous scan/);
   api.window.showQuickPick = async () => 'GitHub URL';
   api.window.showInputBox = async () => 'https://github.com/pallets/jinja';
   api.workspace.workspaceFolders = undefined;

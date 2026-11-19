@@ -8,7 +8,6 @@ import {
   Eye, 
   FileCode2, 
   Filter, 
-  Layers, 
   RefreshCw, 
   Search, 
   ShieldAlert, 
@@ -109,13 +108,9 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
   // Filtered findings list
   const filteredFindings = useMemo(() => {
     return allFindings.filter(f => {
-      // Filter by selected file
       if (selectedFilePath !== 'all' && f.path !== selectedFilePath) return false;
-      // Filter by severity
       if (severityFilter !== 'all' && f.severity !== severityFilter) return false;
-      // Filter by rule
       if (ruleFilter !== 'all' && f.rule_id !== ruleFilter) return false;
-      // Filter by search query
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase();
         const matchPath = f.path?.toLowerCase().includes(query);
@@ -128,7 +123,6 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
     });
   }, [allFindings, selectedFilePath, severityFilter, ruleFilter, searchTerm]);
 
-  // Handler when user applies a new complexity threshold
   const handleApplyThreshold = (e: React.FormEvent) => {
     e.preventDefault();
     if (customThreshold >= 1 && customThreshold <= 1000) {
@@ -141,7 +135,6 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
     }
   };
 
-  // Preview code snippet handler
   const handlePreviewFinding = (finding: FindingItem) => {
     setPreviewFinding(finding);
     if (finding.path && finding.path !== sourcePath) {
@@ -161,10 +154,10 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
             <div>
               <h2 className="text-base font-semibold text-white flex items-center gap-2">
                 6. Code Warnings (Static Review Findings)
-                <span className="badge badge-blue text-[10px]">Mục 6 · Webview Modules</span>
+                <span className="badge badge-blue text-[10px]">Module 6 · Webview Modules</span>
               </h2>
               <p className="text-xs text-slate-400">
-                Phân tích tĩnh cây cú pháp AST tại commit snapshot <span className="font-mono text-sky-300">{commitHash ? commitHash.slice(0, 8) : revision}</span> · Không thực thi mã nguồn.
+                Static Python AST analysis at commit snapshot <span className="font-mono text-sky-300">{commitHash ? commitHash.slice(0, 8) : revision}</span> · No target code execution.
               </p>
             </div>
           </div>
@@ -175,10 +168,10 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
               onClick={() => onRefreshAll(threshold)}
               disabled={loading}
               className="btn-secondary text-xs flex items-center gap-1.5"
-              title="Quét phân tích tất cả các file Python trong lần quét"
+              title="Run static analysis for all Python files in the scanned snapshot"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-sky-400' : ''}`} />
-              <span>{loading ? 'Đang phân tích...' : 'Phân tích tất cả file'}</span>
+              <span>{loading ? 'Analyzing...' : 'Analyze All Files'}</span>
             </button>
           </div>
         </div>
@@ -188,7 +181,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-slate-400 flex items-center gap-1">
               <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
-              Ngưỡng McCabe CC cảnh báo:
+              McCabe CC Warning Threshold:
             </span>
             <form onSubmit={handleApplyThreshold} className="flex items-center gap-1.5">
               <input
@@ -204,15 +197,15 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
                 disabled={loading || customThreshold === threshold}
                 className="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-medium transition-colors"
               >
-                Áp dụng
+                Apply
               </button>
             </form>
-            <span className="text-slate-500 text-[11px]">(Mặc định 15 · Càng thấp càng bắt nhiều hàm phức tạp)</span>
+            <span className="text-slate-500 text-[11px]">(Default: 15 · Lower values flag more complex functions)</span>
           </div>
 
           <div className="text-[11px] text-slate-400 flex items-center gap-2">
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span>Bộ quy tắc: <strong>GIRA-Python-AST v1.0</strong></span>
+            <span>Rule Engine: <strong>GIRA-Python-AST v1.0</strong></span>
           </div>
         </div>
 
@@ -228,18 +221,18 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {/* Total Findings */}
         <div className="gira-card p-3 flex flex-col justify-between">
-          <span className="text-xs text-slate-400 font-medium">Tổng cảnh báo</span>
+          <span className="text-xs text-slate-400 font-medium">Total Findings</span>
           <div className="flex items-baseline justify-between mt-1">
             <span className="text-2xl font-bold text-white">{counts.total}</span>
             <span className="badge badge-blue text-[10px]">Findings</span>
           </div>
-          <span className="text-[11px] text-slate-500 mt-1">Trên tất cả các file đã nạp</span>
+          <span className="text-[11px] text-slate-500 mt-1">Across all loaded files</span>
         </div>
 
         {/* Syntax Errors */}
         <div className="gira-card p-3 flex flex-col justify-between border-rose-900/30 bg-rose-950/10">
           <div className="flex items-center justify-between text-xs text-rose-300 font-medium">
-            <span>Lỗi cú pháp</span>
+            <span>Syntax Errors</span>
             <AlertOctagon className="w-3.5 h-3.5 text-rose-400" />
           </div>
           <div className="flex items-baseline justify-between mt-1">
@@ -252,7 +245,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
         {/* High Complexity */}
         <div className="gira-card p-3 flex flex-col justify-between border-amber-900/30 bg-amber-950/10">
           <div className="flex items-center justify-between text-xs text-amber-300 font-medium">
-            <span>Độ phức tạp cao</span>
+            <span>High Complexity</span>
             <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
           </div>
           <div className="flex items-baseline justify-between mt-1">
@@ -265,7 +258,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
         {/* Unreachable Code */}
         <div className="gira-card p-3 flex flex-col justify-between border-amber-900/30 bg-amber-950/10">
           <div className="flex items-center justify-between text-xs text-amber-300 font-medium">
-            <span>Code không thể chạy</span>
+            <span>Unreachable Code</span>
             <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
           </div>
           <div className="flex items-baseline justify-between mt-1">
@@ -278,7 +271,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
         {/* Nested Tests */}
         <div className="gira-card p-3 flex flex-col justify-between border-amber-900/30 bg-amber-950/10">
           <div className="flex items-center justify-between text-xs text-amber-300 font-medium">
-            <span>Hàm test lồng nhau</span>
+            <span>Nested Tests</span>
             <HelpCircle className="w-3.5 h-3.5 text-amber-400" />
           </div>
           <div className="flex items-baseline justify-between mt-1">
@@ -294,7 +287,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* File Picker */}
           <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-400 font-medium">Chọn File:</span>
+            <span className="text-xs text-slate-400 font-medium">Filter by File:</span>
             <select
               value={selectedFilePath}
               onChange={e => {
@@ -306,10 +299,10 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
               }}
               className="px-2.5 py-1 bg-[#0d1520] border border-[#2b394d] rounded text-xs text-white focus:outline-none focus:border-sky-500 font-mono"
             >
-              <option value="all">📁 Tất cả các file ({files.length} file Python)</option>
+              <option value="all">📁 All Files ({files.length} Python files)</option>
               {files.map(f => (
                 <option key={f.path} value={f.path}>
-                  {f.path} {findingsByFile[f.path] ? `(${findingsByFile[f.path].length} cảnh báo)` : ''}
+                  {f.path} {findingsByFile[f.path] ? `(${findingsByFile[f.path].length} findings)` : ''}
                 </option>
               ))}
             </select>
@@ -320,7 +313,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Tìm theo file, tên hàm, mã lỗi..."
+              placeholder="Search by file, function, rule ID..."
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
               className="w-full pl-8 pr-3 py-1 bg-[#0d1520] border border-[#2b394d] rounded text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
@@ -331,7 +324,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
         {/* Filter Chips */}
         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#212d3d] text-xs">
           <span className="text-slate-400 text-[11px] mr-1 flex items-center gap-1">
-            <Filter className="w-3 h-3" /> Lọc:
+            <Filter className="w-3 h-3" /> Filter:
           </span>
 
           {/* Severity Filters */}
@@ -339,19 +332,19 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
             onClick={() => { setSeverityFilter('all'); setRuleFilter('all'); }}
             className={`px-2 py-0.5 rounded text-xs transition-colors ${severityFilter === 'all' && ruleFilter === 'all' ? 'bg-sky-600 text-white font-medium' : 'bg-[#172231] text-slate-300 hover:bg-[#212d3d]'}`}
           >
-            Tất cả ({counts.total})
+            All ({counts.total})
           </button>
           <button
             onClick={() => { setSeverityFilter('error'); setRuleFilter('all'); }}
             className={`px-2 py-0.5 rounded text-xs transition-colors ${severityFilter === 'error' ? 'bg-rose-600 text-white font-medium' : 'bg-[#172231] text-rose-300 hover:bg-[#212d3d]'}`}
           >
-            Lỗi Cú Pháp ({counts.errorCount})
+            Errors ({counts.errorCount})
           </button>
           <button
             onClick={() => { setSeverityFilter('warning'); setRuleFilter('all'); }}
-            className={`px-2 py-0.5 rounded text-xs transition-colors ${severityFilter === 'warning' && ruleFilter === 'all' ? 'bg-amber-600 text-white font-medium' : 'bg-[#172231] text-amber-300 hover:bg-[#212d3d]'}`}
+            className={`px-2 py-0.5 rounded text-xs transition-colors ${severityFilter === 'warning' ? 'bg-amber-600 text-white font-medium' : 'bg-[#172231] text-amber-300 hover:bg-[#212d3d]'}`}
           >
-            Cảnh Báo ({counts.warningCount})
+            Warnings ({counts.warningCount})
           </button>
 
           <span className="text-slate-600 mx-1">|</span>
@@ -361,13 +354,13 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
             onClick={() => setRuleFilter(ruleFilter === 'GIRA_COMPLEX_FUNCTION' ? 'all' : 'GIRA_COMPLEX_FUNCTION')}
             className={`px-2 py-0.5 rounded text-xs transition-colors ${ruleFilter === 'GIRA_COMPLEX_FUNCTION' ? 'bg-amber-600 text-white font-medium' : 'bg-[#172231] text-slate-300 hover:bg-[#212d3d]'}`}
           >
-            Độ Phức Tạp ({counts.complex})
+            Complexity ({counts.complex})
           </button>
           <button
             onClick={() => setRuleFilter(ruleFilter === 'GIRA_UNREACHABLE_CODE' ? 'all' : 'GIRA_UNREACHABLE_CODE')}
             className={`px-2 py-0.5 rounded text-xs transition-colors ${ruleFilter === 'GIRA_UNREACHABLE_CODE' ? 'bg-amber-600 text-white font-medium' : 'bg-[#172231] text-slate-300 hover:bg-[#212d3d]'}`}
           >
-            Dead Code ({counts.unreachable})
+            Unreachable Code ({counts.unreachable})
           </button>
           <button
             onClick={() => setRuleFilter(ruleFilter === 'GIRA_NESTED_TEST' ? 'all' : 'GIRA_NESTED_TEST')}
@@ -383,10 +376,10 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
         <div className="flex items-center justify-between pb-1">
           <h3 className="font-semibold text-white flex items-center gap-2">
             <FileCode2 className="w-4 h-4 text-sky-400" />
-            Danh Sách Cảnh Báo ({filteredFindings.length} mục)
+            Findings List ({filteredFindings.length} items)
           </h3>
           <span className="text-[11px] text-slate-400">
-            Click <strong>"Mở Editor"</strong> để mở vị trí vi phạm trên trình soạn thảo VS Code
+            Click <strong>"Open in Editor"</strong> to navigate to the exact line in VS Code editor
           </span>
         </div>
 
@@ -394,11 +387,11 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
           <table className="gira-table w-full text-xs">
             <thead>
               <tr>
-                <th className="w-24">Mức Độ</th>
-                <th className="w-44">Quy Tắc (Rule)</th>
-                <th className="w-56">Vị Trí (File & Dòng)</th>
-                <th>Mô Tả Cảnh Báo</th>
-                <th className="w-36 text-right">Thao Tác</th>
+                <th className="w-24">Severity</th>
+                <th className="w-44">Rule ID</th>
+                <th className="w-56">Location (File & Lines)</th>
+                <th>Description & Guidance</th>
+                <th className="w-36 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -437,7 +430,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
                         {finding.path}
                       </div>
                       <div className="text-slate-400 text-[11px]">
-                        Dòng: <strong>{finding.start_line}</strong>
+                        Line: <strong>{finding.start_line}</strong>
                         {finding.end_line !== finding.start_line ? ` – ${finding.end_line}` : ''}
                       </div>
                     </td>
@@ -447,7 +440,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
                       <div>{finding.message}</div>
                       {finding.complexity != null && (
                         <div className="text-[11px] text-amber-400 mt-0.5">
-                          McCabe CC: <strong>{finding.complexity}</strong> (Ngưỡng: &ge; {finding.threshold})
+                          McCabe CC: <strong>{finding.complexity}</strong> (Threshold: &ge; {finding.threshold})
                         </div>
                       )}
                     </td>
@@ -459,20 +452,20 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
                         <button
                           onClick={() => handlePreviewFinding(finding)}
                           className="px-2 py-1 rounded bg-[#172231] hover:bg-[#212d3d] text-slate-300 text-xs flex items-center gap-1 transition-colors"
-                          title="Xem trích đoạn mã nguồn tại vị trí này"
+                          title="Preview code snippet at this location"
                         >
                           <Eye className="w-3 h-3 text-sky-400" />
-                          <span>Xem</span>
+                          <span>Preview</span>
                         </button>
 
                         {/* Open in native VS Code editor with decorations */}
                         <button
                           onClick={() => finding.path && onOpenFileInEditor(finding.path, finding.start_line)}
                           className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium flex items-center gap-1 transition-colors shadow-sm"
-                          title="Mở file trên trình soạn thảo VS Code tại dòng vi phạm"
+                          title="Open file in VS Code editor at this line"
                         >
                           <ExternalLink className="w-3 h-3" />
-                          <span>Mở Editor</span>
+                          <span>Open in Editor</span>
                         </button>
                       </div>
                     </td>
@@ -486,31 +479,31 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
             <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-400 opacity-80" />
             <p className="text-sm font-medium text-slate-300">
               {allFindings.length === 0
-                ? 'Chưa có dữ liệu cảnh báo. Hãy bấm nút "Phân tích tất cả file" phía trên để nạp cảnh báo.'
-                : 'Không tìm thấy cảnh báo nào phù hợp với bộ lọc hiện tại.'}
+                ? 'No findings loaded yet. Click "Analyze All Files" above to run static analysis.'
+                : 'No findings match the current filter criteria.'}
             </p>
             {allFindings.length === 0 && (
               <button
                 onClick={() => onRefreshAll(threshold)}
                 className="btn-secondary text-xs mt-2"
               >
-                Kích hoạt phân tích ngay
+                Run Analysis Now
               </button>
             )}
           </div>
         )}
       </section>
 
-      {/* 5. Code Snippet Preview (Khi người dùng click Xem) */}
+      {/* 5. Code Snippet Preview */}
       {previewFinding && (
         <section className="gira-card space-y-2 border-sky-900/40 bg-[#0d1520]">
           <div className="flex items-center justify-between border-b border-[#212d3d] pb-2">
             <div className="flex items-center gap-2">
               <Code2 className="w-4 h-4 text-sky-400" />
-              <span className="font-semibold text-white">Xem trước mã nguồn:</span>
+              <span className="font-semibold text-white">Code Snippet Preview:</span>
               <span className="font-mono text-sky-300 text-xs">{previewFinding.path}</span>
               <span className="text-slate-400 text-xs">
-                (Dòng {previewFinding.start_line} – {previewFinding.end_line})
+                (Lines {previewFinding.start_line} – {previewFinding.end_line})
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -518,13 +511,13 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
                 onClick={() => previewFinding.path && onOpenFileInEditor(previewFinding.path, previewFinding.start_line)}
                 className="text-xs text-sky-300 hover:underline flex items-center gap-1"
               >
-                <ExternalLink className="w-3 h-3" /> Mở toàn bộ file trên VS Code
+                <ExternalLink className="w-3 h-3" /> Open Full File in VS Code
               </button>
               <button
                 onClick={() => setPreviewFinding(null)}
                 className="text-xs text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800"
               >
-                ✕ Đóng
+                ✕ Close
               </button>
             </div>
           </div>
@@ -557,7 +550,7 @@ export const CodeWarningsView: React.FC<CodeWarningsViewProps> = ({
             </pre>
           ) : (
             <div className="py-6 text-center text-slate-500 text-xs">
-              Đang tải nội dung mã nguồn snapshot...
+              Loading snapshot source code...
             </div>
           )}
         </section>

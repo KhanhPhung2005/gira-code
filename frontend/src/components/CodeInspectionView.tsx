@@ -279,18 +279,18 @@ export const CodeInspectionView: React.FC<CodeInspectionProps> = ({
 
             <div className="text-xs text-slate-300 space-y-2.5 leading-relaxed">
               <p>
-                Hàm <code className="text-sky-300 bg-black/40 px-1 py-0.5 rounded">reconcile_transaction_state</code> nằm trong <strong>Top 2% (98th Percentile)</strong> các hàm có độ rủi ro và độ phức tạp cao nhất trong toàn bộ repository:
+                Function <code className="text-sky-300 bg-black/40 px-1 py-0.5 rounded">reconcile_transaction_state</code> ranks in the <strong>Top 2% (98th Percentile)</strong> most complex and defect-prone functions across the entire repository:
               </p>
               <ul className="list-disc pl-5 space-y-1 text-slate-400">
-                <li>Độ phức tạp Cyclomatic (McCabe CC) = 28 vượt ngưỡng an toàn (ngưỡng khuyến nghị &le; 10).</li>
-                <li>Hàm kéo dài 97 dòng code (từ dòng 142 đến dòng 238) với 5 cấp lồng nhau.</li>
-                <li>Lịch sử Git ghi nhận 14 lần commit sửa đổi file này và 3 lần bug-fix liên quan.</li>
+                <li>Cyclomatic Complexity (McCabe CC) = 28 exceeds recommended threshold (&le; 10).</li>
+                <li>Function spans 97 physical LOC (lines 142 to 238) with 5 nesting levels.</li>
+                <li>Git history records 14 modification commits and 3 linked bug fixes.</li>
               </ul>
             </div>
 
             <div className="flex justify-end pt-2">
               <button onClick={() => setShowEvidenceModal(false)} className="btn-primary text-xs">
-                Đã hiểu
+                Understood
               </button>
             </div>
           </div>

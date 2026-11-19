@@ -28,7 +28,7 @@ import {
 type TabType = 'intro' | 'setup' | 'progress' | 'report';
 
 export const App: React.FC = () => {
-  // Mặc định mở vào giao diện giới thiệu từ Figma theo yêu cầu của Tú!
+  // Default to Figma intro view per team design
   const [activeTab, setActiveTab] = useState<TabType>('intro');
   const [backendConnected, setBackendConnected] = useState<boolean>(false);
   const [isScanning, setIsScanning] = useState<boolean>(false);

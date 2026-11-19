@@ -10,7 +10,7 @@ export function sameSnapshotText(a: string, b: string): boolean {
   return a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
 }
 
-/**Tất cả các điểm đánh dấu đều được liên kết với bản quét đã ghim; văn bản cục bộ phải khớp chính xác. */
+/** All markers are pinned to the scanned snapshot; local text must match exactly. */
 export class CodeWarnings implements vscode.Disposable {
   private report?: ScanResult;
   private access?: Access;
@@ -29,7 +29,7 @@ export class CodeWarnings implements vscode.Disposable {
     this.disposables.push(vscode.workspace.registerTextDocumentContentProvider('gira-snapshot', {
       provideTextDocumentContent: uri => {
         const source = this.snapshots.get(uri.toString());
-        if (!source) { throw new Error('GIRA: Snapshot không còn trong phiên hiện tại. Hãy mở lại từ kết quả quét.'); }
+        if (!source) { throw new Error('GIRA: Snapshot is no longer in current session. Reopen from scan results.'); }
         return source.content;
       },
     }));
@@ -44,7 +44,7 @@ export class CodeWarnings implements vscode.Disposable {
       }
     }));
     this.disposables.push(vscode.workspace.onDidCloseTextDocument(document => {
-      // Các tệp cục bộ đã đóng có thể thay đổi trên ổ đĩa mà không cần sự kiện văn bản-tài liệu.
+      // Closed local files may change on disk without text-document events.
       this.diagnostics.delete(document.uri);
       this.stale.delete(document.uri.toString());
       for (const editor of vscode.window.visibleTextEditors) {
@@ -71,10 +71,10 @@ export class CodeWarnings implements vscode.Disposable {
 
   private async bundle(relative: string): Promise<Bundle> {
     const report = this.report, access = this.access;
-    if (!report || !access || !report.files.some(f => f.path === relative)) { throw new Error('GIRA: File không thuộc lượt quét.'); }
+    if (!report || !access || !report.files.some(f => f.path === relative)) { throw new Error('GIRA: File is not part of this scan.'); }
     const cached = this.cache.get(relative); if (cached) { return cached; }
     const threshold = vscode.workspace.getConfiguration('gira').get<number>('complexityWarningThreshold', 15);
-    if (!Number.isInteger(threshold) || threshold < 1 || threshold > 1000) { throw new Error('GIRA: Ngưỡng complexity phải là số nguyên từ 1 đến 1000.'); }
+    if (!Number.isInteger(threshold) || threshold < 1 || threshold > 1000) { throw new Error('GIRA: Complexity threshold must be an integer between 1 and 1000.'); }
     const request = (async (): Promise<Bundle> => {
       const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 10000);
       try {
@@ -84,16 +84,16 @@ export class CodeWarnings implements vscode.Disposable {
           fetch(`${base}/source?path=${encodeURIComponent(relative)}`, options),
           fetch(`${base}/findings?path=${encodeURIComponent(relative)}&complexity_threshold=${threshold}`, options),
         ]);
-        if (responses.some(r => !r.ok)) { throw new Error('GIRA: Không tải được cảnh báo. Khởi động lại backend mới hoặc quét lại.'); }
+        if (responses.some(r => !r.ok)) { throw new Error('GIRA: Unable to load warnings. Restart updated backend or rescan.'); }
         const [source, findings] = await Promise.all(responses.map(r => r.json())) as Record<string, unknown>[];
         for (const payload of [source, findings]) {
           if (payload.scan_id !== report.scan_id || payload.full_commit_hash !== report.full_commit_hash || payload.path !== relative) {
-            throw new Error('GIRA: Cảnh báo không khớp snapshot.');
+            throw new Error('GIRA: Warnings do not match snapshot.');
           }
         }
         if (typeof source.content !== 'string' || source.content.length > 262144 ||
             findings.findings_schema_version !== 'code-findings-v1' || findings.complexity_threshold !== threshold || !Array.isArray(findings.items)) {
-          throw new Error('GIRA: Contract cảnh báo không hợp lệ.');
+          throw new Error('GIRA: Invalid findings contract.');
         }
         const lines = source.content.split(/\r\n|\n|\r/).length;
         for (const f of findings.items as Finding[]) {
@@ -101,7 +101,7 @@ export class CodeWarnings implements vscode.Disposable {
               f.severity !== (f.rule_id === 'GIRA_SYNTAX_ERROR' ? 'error' : 'warning') ||
               !Number.isSafeInteger(f.start_line) || !Number.isSafeInteger(f.end_line) ||
               f.start_line < 1 || f.end_line < f.start_line || f.end_line > lines ||
-              typeof f.message !== 'string' || f.message.length > 5000) { throw new Error('GIRA: Vị trí cảnh báo không hợp lệ.'); }
+              typeof f.message !== 'string' || f.message.length > 5000) { throw new Error('GIRA: Invalid finding location.'); }
         }
         return { content: source.content, items: findings.items as Finding[] };
       } finally { clearTimeout(timer); }
@@ -146,15 +146,15 @@ export class CodeWarnings implements vscode.Disposable {
         } else if (sameSnapshotText(editor.document.getText(), bundle.content)) { this.stale.delete(key); }
         this.apply(editor, bundle);
       }
-    } catch { /* Việc mở một tập tin sẽ báo lỗi rõ ràng; quá trình làm mới nền diễn ra mà không gây ra lỗi nào. */ }
+    } catch { /* Opening a file reports explicitly; background refresh fails silently. */ }
   }
 
   async open(relative?: string, line = 1): Promise<void> {
     const report = this.report, generation = this.generation;
-    if (!report || !this.access) { void vscode.window.showInformationMessage('GIRA: Chạy Scan thật trước khi xem cảnh báo.'); return; }
+    if (!report || !this.access) { void vscode.window.showInformationMessage('GIRA: Run a live Scan before inspecting warnings.'); return; }
     if (!relative) {
       const pick = await vscode.window.showQuickPick(report.files.map(f => ({ label: f.path,
-        description: f.function_analysis_status === 'failed' ? 'Phân tích Python thất bại' : `${f.function_count ?? 0} hàm` })), { title: 'GIRA: Chọn file để xem cảnh báo tại snapshot' });
+        description: f.function_analysis_status === 'failed' ? 'Python analysis failed' : `${f.function_count ?? 0} functions` })), { title: 'GIRA: Select a file to inspect warnings at snapshot' });
       if (!pick || generation !== this.generation) { return; } relative = pick.label;
     }
     if (!report.files.some(f => f.path === relative)) { return; }
@@ -169,8 +169,8 @@ export class CodeWarnings implements vscode.Disposable {
       const editor = await vscode.window.showTextDocument(doc, { preview: false, selection: new vscode.Range(target, 0, target, 0) });
       if (generation !== this.generation) { this.clear(editor); return; }
       this.apply(editor, bundle);
-      if (!bundle.items.length) { void vscode.window.showInformationMessage('GIRA: Không có cảnh báo theo các rule hiện tại; không có nghĩa file chắc chắn sạch lỗi.'); }
-    } catch (error) { void vscode.window.showWarningMessage(error instanceof Error ? error.message : 'GIRA: Không mở được cảnh báo.'); }
+      if (!bundle.items.length) { void vscode.window.showInformationMessage('GIRA: No warnings under current rules; does not guarantee file is defect-free.'); }
+    } catch (error) { void vscode.window.showWarningMessage(error instanceof Error ? error.message : 'GIRA: Unable to open warnings.'); }
   }
 
   dispose(): void {

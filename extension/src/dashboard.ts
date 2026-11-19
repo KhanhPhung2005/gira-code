@@ -80,7 +80,7 @@ export class DashboardPanel {
             }
             this.post({ command: 'source', scanId: access.scanId, path: relative, content: source.content });
           } catch {
-            this.post({ command: 'sourceError', scanId: access.scanId, path: relative, message: 'Không đọc được mã nguồn tại commit đã quét. Kiểm tra backend hoặc quét lại.' });
+            this.post({ command: 'sourceError', scanId: access.scanId, path: relative, message: 'Unable to read source code at scanned commit. Check backend or rescan.' });
           }
           break;
         }
@@ -102,7 +102,7 @@ export class DashboardPanel {
             if (!response.ok || !payload || typeof payload !== 'object') { throw new Error('FINDINGS_UNAVAILABLE'); }
             this.post({ command: 'findings', scanId: access.scanId, path: relative, findings: payload });
           } catch {
-            this.post({ command: 'findingsError', scanId: access.scanId, path: relative, message: 'Không tải được cảnh báo tĩnh cho file này.' });
+            this.post({ command: 'findingsError', scanId: access.scanId, path: relative, message: 'Unable to load static warnings for this file.' });
           }
           break;
         }
@@ -130,7 +130,7 @@ export class DashboardPanel {
             const valid = list.filter((x): x is { path: string; items: any[] } => x !== null);
             this.post({ command: 'allFindings', scanId: access.scanId, threshold, findingsByFile: valid });
           } catch {
-            this.post({ command: 'findingsError', scanId: access.scanId, path: '', message: 'Không tải được toàn bộ danh sách cảnh báo tĩnh.' });
+            this.post({ command: 'findingsError', scanId: access.scanId, path: '', message: 'Unable to load complete list of static warnings.' });
           }
           break;
         }
@@ -154,7 +154,7 @@ export class DashboardPanel {
     const root = path.join(extensionUri.fsPath, 'dist');
     const entry = path.join(root, 'extension.html');
     if (!fs.existsSync(entry)) {
-      return '<html><body>GIRA dashboard chưa được build. Chạy npm --prefix frontend run build:extension.</body></html>';
+      return '<html><body>GIRA dashboard is not built. Run npm --prefix frontend run build:extension.</body></html>';
     }
     const webview = this.panel.webview;
     const nonce = Math.random().toString(36).slice(2);

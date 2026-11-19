@@ -19,11 +19,11 @@ function report() {
 test('Sprint 2 accepts unavailable history and renders function names safely', () => {
   const value = parseSprint2Result(report(), 's', 'r', 'a'.repeat(40));
   const html = renderReport(value, '<workspace>', false);
-  assert.match(html, /Không đủ dữ liệu/);
+  assert.match(html, /N\/A/);
   assert.match(html, /SHALLOW_HISTORY/);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>/);
-  assert.doesNotMatch(html, /Chưa có điểm rủi ro ML hoặc phân tích cấp hàm/);
+  assert.doesNotMatch(html, /No ML risk score or function-level analysis available/);
 });
 
 test('Sprint 2 rejects missing reasons, invalid metrics and function ranges', () => {

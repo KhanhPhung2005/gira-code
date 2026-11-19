@@ -47,7 +47,7 @@ export function ConnectedApp() {
   const [workspace, setWorkspace] = useState('');
   const [revision, setRevision] = useState('HEAD');
   const [scanning, setScanning] = useState(false);
-  const [progress, setProgress] = useState<string>('Chưa bắt đầu quét.');
+  const [progress, setProgress] = useState<string>('Scan not started.');
   const [percent, setPercent] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -75,7 +75,7 @@ export function ConnectedApp() {
         if (message.workspacePath) { setWorkspace(message.workspacePath); }
       }
       if (message.command === 'scanning') {
-        setScanning(true); setError(''); setProgress('Đang kết nối backend…');
+        setScanning(true); setError(''); setProgress('Connecting to backend…');
         setPercent(null); setTab('progress');
       }
       if (message.command === 'progress') { setProgress(message.message); setPercent(message.percent); }
@@ -110,14 +110,14 @@ export function ConnectedApp() {
   }, []);
 
   const scan = () => {
-    if (!host) { setError('Mở giao diện này bên trong VS Code extension.'); return; }
-    if (!revision.trim()) { setError('Nhập revision hoặc commit SHA.'); return; }
+    if (!host) { setError('Open this view inside the VS Code extension.'); return; }
+    if (!revision.trim()) { setError('Enter a valid revision or commit SHA.'); return; }
     host.postMessage({ command: 'scan', revision: revision.trim() });
   };
   const openFile = (path: string, line = 1) => host?.postMessage({ command: 'openFile', path, line });
   const inspect = (path: string) => {
     selectedPathRef.current = path;
-    setSelectedPath(path); setSource(''); setSourceError('Đang tải mã nguồn tại commit đã quét…');
+    setSelectedPath(path); setSource(''); setSourceError('Loading source code at scanned commit…');
     setTab('inspection'); host?.postMessage({ command: 'source', path });
   };
   const fetchAllFindings = (thresh = complexityThreshold) => {
@@ -155,8 +155,8 @@ export function ConnectedApp() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center gap-2 border-b border-[#303640] bg-[#111317] px-3 py-2 text-[11px]">
           <span className="bg-[#087dcc] px-2 py-1 font-bold uppercase tracking-wider text-white">◎ GIRA DEFECT INTELLIGENCE</span>
-          <span className="text-slate-400">▣ Backend local {repository?.endpoint ?? '127.0.0.1:8765'}</span>
-          <span className={repository?.status === 'ready' ? 'text-emerald-400' : 'text-amber-300'}>● {repository?.status === 'ready' ? 'Đã kết nối' : repository?.status === 'missing_token' ? 'Cần token' : 'Chưa kết nối'}</span>
+          <span className="text-slate-400">▣ Local backend {repository?.endpoint ?? '127.0.0.1:8765'}</span>
+          <span className={repository?.status === 'ready' ? 'text-emerald-400' : 'text-amber-300'}>● {repository?.status === 'ready' ? 'Connected' : repository?.status === 'missing_token' ? 'Token required' : 'Disconnected'}</span>
           <span className="ml-auto text-slate-500">Git snapshot · Python AST</span>
         </header>
         <nav className="flex flex-wrap gap-1 border-b border-[#303640] bg-[#111317] p-1 md:hidden">
@@ -172,76 +172,76 @@ export function ConnectedApp() {
           <p className="text-sm">{progress}</p>
           {percent != null && <div className="h-2 bg-slate-800 rounded"><div className="h-full bg-sky-500 rounded" style={{ width: `${percent}%` }} /></div>}
           {error && <div className="p-3 rounded border border-rose-700 bg-rose-950/30 text-rose-200 text-sm flex gap-2"><XCircle className="w-4 h-4 shrink-0" />{error}</div>}
-          {scanning && <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'cancel' })}>Dừng chờ kết quả</button>}
-          {!scanning && <button className="btn-secondary" onClick={() => setTab('setup')}>Quay lại Setup</button>}
+          {scanning && <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'cancel' })}>Cancel scan</button>}
+          {!scanning && <button className="btn-secondary" onClick={() => setTab('setup')}>Back to Setup</button>}
         </section>}
         {tab === 'report' && (result ? <>
           <section className="gira-card space-y-3">
-            <div className="flex items-center justify-between gap-2"><h2 className="font-semibold text-lg">Kết quả phân tích</h2>
-              <button className="btn-secondary text-xs" onClick={() => setTab('setup')}><RefreshCw className="w-3 h-3" /> Quét lại</button></div>
-            <div className="flex flex-wrap gap-2 text-xs"><span className="badge badge-blue">{result.demo ? 'DỮ LIỆU MẪU' : 'GIT THẬT'}</span>
-              <span className="badge badge-yellow">Chưa có risk score chính thức</span>
-              {hasPilot && <span className="badge badge-yellow">Pilot ML chưa kiểm định</span>}</div>
+            <div className="flex items-center justify-between gap-2"><h2 className="font-semibold text-lg">Analysis Report</h2>
+              <button className="btn-secondary text-xs" onClick={() => setTab('setup')}><RefreshCw className="w-3 h-3" /> Rescan</button></div>
+            <div className="flex flex-wrap gap-2 text-xs"><span className="badge badge-blue">{result.demo ? 'DEMO DATA' : 'LIVE GIT'}</span>
+              <span className="badge badge-yellow">Uncalibrated risk ranking</span>
+              {hasPilot && <span className="badge badge-yellow">Pilot ML uncalibrated</span>}</div>
             <p className="font-mono text-xs break-all">Commit: {result.full_commit_hash}</p>
             {!result.demo && (
               <div className="flex flex-wrap gap-2">
                 <button className="btn-secondary text-xs" onClick={() => { setTab('warnings'); if (!Object.keys(findingsByFile).length) fetchAllFindings(); }}>
-                  🛡️ Xem Cảnh báo tĩnh (Mục 6)
+                  🛡️ View Code Warnings (Module 6)
                 </button>
                 <button className="btn-secondary text-xs" onClick={() => host?.postMessage({ command: 'codeWarnings' })}>
-                  Mở Cảnh báo trên Editor (VS Code)
+                  Open Code Warnings (VS Code)
                 </button>
               </div>
             )}
-            <p className="text-xs text-slate-400">Revision: {result.revision} · Schema: {result.feature_schema_version ?? 'Git prototype'} · {files.length} file · {functions.length} hàm · {metric(totalChurn)} dòng churn</p>
-            {result.snapshot_timestamp && <p className="text-xs text-slate-400">Snapshot: {new Date(result.snapshot_timestamp * 1000).toLocaleString('vi-VN')}</p>}
-            {result.function_analysis && <p className="text-xs text-slate-400">Phân tích hàm: {result.function_analysis.function_analysis_status} · {result.function_analysis.parsed_files} file thành công · {result.function_analysis.failed_files} lỗi · {result.function_analysis.skipped_files} bỏ qua</p>}
-            {result.history_complete === false && <p className="text-xs text-amber-300">Lịch sử Git chưa đầy đủ; một số metric lịch sử có thể thiếu.</p>}
+            <p className="text-xs text-slate-400">Revision: {result.revision} · Schema: {result.feature_schema_version ?? 'Git prototype'} · {files.length} files · {functions.length} functions · {metric(totalChurn)} churn lines</p>
+            {result.snapshot_timestamp && <p className="text-xs text-slate-400">Snapshot: {new Date(result.snapshot_timestamp * 1000).toLocaleString('en-US')}</p>}
+            {result.function_analysis && <p className="text-xs text-slate-400">Function analysis: {result.function_analysis.function_analysis_status} · {result.function_analysis.parsed_files} parsed files · {result.function_analysis.failed_files} failed · {result.function_analysis.skipped_files} skipped</p>}
+            {result.history_complete === false && <p className="text-xs text-amber-300">Git history is incomplete; some historical metrics may be missing.</p>}
             {result.warnings.map((warning, index) => <p key={index} className="text-xs text-amber-200 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{warning.file_path ? `${warning.file_path}: ` : ''}{warning.message}</p>)}
           </section>
-          <section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-1 flex gap-2"><FileCode2 className="w-4 h-4 text-sky-400" /> Xếp hạng file theo churn</h3>
-            <p className="text-xs text-slate-400 mb-3">Churn là số dòng thêm + xóa trong lịch sử đã phân tích; không phải xác suất lỗi.</p>
-            <table className="gira-table w-full"><thead><tr><th>File</th><th>Added</th><th>Deleted</th><th>Churn</th><th>Commits</th><th>Authors</th><th>LOC</th>{hasPilot && <th>Pilot score</th>}<th>Chi tiết</th></tr></thead>
+          <section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-1 flex gap-2"><FileCode2 className="w-4 h-4 text-sky-400" /> File Churn Ranking</h3>
+            <p className="text-xs text-slate-400 mb-3">Churn represents added + deleted lines in analyzed history; not defect probability.</p>
+            <table className="gira-table w-full"><thead><tr><th>File</th><th>Added</th><th>Deleted</th><th>Churn</th><th>Commits</th><th>Authors</th><th>LOC</th>{hasPilot && <th>Pilot score</th>}<th>Details</th></tr></thead>
               <tbody>{rankedFiles.map(file => <tr key={file.path}><td className="font-mono text-xs">{file.path}</td>
                 <td>{metric(file.added_lines)}</td><td>{metric(file.deleted_lines)}</td><td>{metric(file.churn)}</td><td>{metric(file.touching_commits)}</td><td>{metric(file.contributor_count)}</td><td>{metric(file.loc)}</td>
                 {hasPilot && <td>{result.pilot_scores?.[file.path]?.toFixed(3) ?? '—'}</td>}<td><button className="text-sky-300" onClick={() => inspect(file.path)}>Inspect</button></td></tr>)}</tbody></table>
-            {!files.length && <p className="text-xs text-slate-400 mt-3">Không có file Python trong kết quả.</p>}
+            {!files.length && <p className="text-xs text-slate-400 mt-3">No Python files in scan results.</p>}
           </section>
-          <section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-1">Hàm cần xem theo độ phức tạp thô</h3>
-            <p className="text-xs text-slate-400 mb-3">Chỉ số AST theo policy của BE; priority percentile chưa có thì để trống.</p>
-            <table className="gira-table w-full"><thead><tr><th>File</th><th>Hàm</th><th>Dòng</th><th>Complexity</th><th>Priority</th><th>Chi tiết</th></tr></thead>
+          <section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-1">Functions by Raw Complexity</h3>
+            <p className="text-xs text-slate-400 mb-3">AST metrics computed per backend policy; priority percentile blank if unranked.</p>
+            <table className="gira-table w-full"><thead><tr><th>File</th><th>Function</th><th>Lines</th><th>Complexity</th><th>Priority</th><th>Details</th></tr></thead>
               <tbody>{rankedFunctions.map((fn, index) => <tr key={`${fn.file_path}:${fn.qualified_name}:${index}`}><td className="font-mono text-xs">{fn.file_path}</td>
                 <td>{fn.qualified_name}</td><td>{fn.start_line}–{fn.end_line}</td><td>{metric(fn.raw_complexity)}</td>
                 <td>{fn.priority_percentile == null ? '—' : `${(fn.priority_percentile * 100).toFixed(1)}%`}</td>
                 <td><button className="text-sky-300" onClick={() => inspect(fn.file_path)}>Inspect</button></td></tr>)}</tbody></table>
-            {!functions.length && <p className="text-xs text-slate-400 mt-3">Không có kết quả phân tích hàm.</p>}
+            {!functions.length && <p className="text-xs text-slate-400 mt-3">No function analysis results.</p>}
           </section>
-        </> : <section className="gira-card text-sm text-slate-400">Chưa có kết quả quét thật. Mở Setup & Scan để bắt đầu.</section>)}
+        </> : <section className="gira-card text-sm text-slate-400">No scan result yet. Open Setup &amp; Scan to begin.</section>)}
         {tab === 'inspection' && (result ? <div className="space-y-4">
-          <section className="gira-card"><h2 className="font-semibold mb-3">Code & Inspection · commit {result.full_commit_hash.slice(0, 12)}</h2>
+          <section className="gira-card"><h2 className="font-semibold mb-3">Code &amp; Inspection · commit {result.full_commit_hash.slice(0, 12)}</h2>
             <div className="flex flex-wrap gap-2">{rankedFiles.map(file => <button key={file.path} className={file.path === selectedPath ? 'badge badge-blue' : 'btn-secondary'} onClick={() => inspect(file.path)}>{file.path}</button>)}</div>
-            {!files.length && <p className="text-sm text-slate-400">Không có file Python để xem.</p>}
+            {!files.length && <p className="text-sm text-slate-400">No Python files available to inspect.</p>}
           </section>
           {selectedFile && <><section className="gira-card space-y-2"><h3 className="font-mono text-sky-300 break-all">{selectedFile.path}</h3>
-            <p className="text-xs text-slate-400">LOC {metric(selectedFile.loc)} · {metric(selectedFile.function_count)} hàm · complexity lớn nhất {metric(selectedFile.max_complexity)} · trạng thái {selectedFile.function_analysis_status ?? '—'}</p>
-            <p className="text-xs text-slate-400">Churn {metric(selectedFile.churn)} · {metric(selectedFile.touching_commits)} commit · {metric(selectedFile.contributor_count)} tác giả</p>
+            <p className="text-xs text-slate-400">LOC {metric(selectedFile.loc)} · {metric(selectedFile.function_count)} funcs · max complexity {metric(selectedFile.max_complexity)} · status {selectedFile.function_analysis_status ?? '—'}</p>
+            <p className="text-xs text-slate-400">Churn {metric(selectedFile.churn)} · {metric(selectedFile.touching_commits)} commits · {metric(selectedFile.contributor_count)} authors</p>
             {Object.entries(selectedFile.missing_flags ?? {}).map(([name, reason]) => <p key={name} className="text-xs text-amber-300">{name}: {reason}</p>)}
-          </section><section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-2">Hàm trong file</h3>
-            <table className="gira-table"><thead><tr><th>Hàm</th><th>Dòng</th><th>Complexity</th><th>Policy</th><th>Editor</th></tr></thead><tbody>{selectedFunctions.map((fn, index) => <tr key={`${fn.qualified_name}:${index}`}><td>{fn.qualified_name}</td><td>{fn.start_line}–{fn.end_line}</td><td>{metric(fn.raw_complexity)}</td><td>{fn.function_policy_version ?? '—'}</td><td><button className="text-sky-300" onClick={() => openFile(fn.file_path, fn.start_line)}>Mở</button></td></tr>)}</tbody></table>
-            {!selectedFunctions.length && <p className="text-xs text-slate-400 mt-2">Không có hàm được trích xuất trong file này.</p>}
-          </section><section className="gira-card"><h3 className="font-semibold mb-1">Mã nguồn tại commit đã quét</h3>
-            <p className="text-xs text-slate-400 mb-3">Nút Mở dùng file hiện tại trong workspace; nội dung có thể khác snapshot.</p>
+          </section><section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-2">Functions in File</h3>
+            <table className="gira-table"><thead><tr><th>Function</th><th>Lines</th><th>Complexity</th><th>Policy</th><th>Editor</th></tr></thead><tbody>{selectedFunctions.map((fn, index) => <tr key={`${fn.qualified_name}:${index}`}><td>{fn.qualified_name}</td><td>{fn.start_line}–{fn.end_line}</td><td>{metric(fn.raw_complexity)}</td><td>{fn.function_policy_version ?? '—'}</td><td><button className="text-sky-300" onClick={() => openFile(fn.file_path, fn.start_line)}>Open</button></td></tr>)}</tbody></table>
+            {!selectedFunctions.length && <p className="text-xs text-slate-400 mt-2">No functions extracted in this file.</p>}
+          </section><section className="gira-card"><h3 className="font-semibold mb-1">Source Code at Scanned Commit</h3>
+            <p className="text-xs text-slate-400 mb-3">Open button opens current workspace file; content may differ from snapshot.</p>
             {sourceError && <p className="text-xs text-amber-300">{sourceError}</p>}
             {source && <pre className="text-xs leading-5 overflow-auto max-h-[560px] bg-slate-950 p-3 rounded"><code>{source.split('\n').map((line, index) => `${index + 1}: ${line}`).join('\n')}</code></pre>}
           </section></>}
-        </div> : <section className="gira-card text-sm text-slate-400">Quét repository trước khi xem mã nguồn.</section>)}
+        </div> : <section className="gira-card text-sm text-slate-400">Scan repository before inspecting source code.</section>)}
         {tab === 'diagnostics' && <div className="space-y-4"><section className="gira-card space-y-2"><h2 className="font-semibold">Diagnostics</h2>
-          <p className="text-sm">Workspace: <span className="font-mono break-all">{workspace || 'Chưa mở'}</span></p>
-          <p className="text-sm">Backend: {error ? 'Có lỗi kết nối/quét' : result ? 'Đã nhận kết quả quét' : 'Chưa kiểm tra'}</p>
+          <p className="text-sm">Workspace: <span className="font-mono break-all">{workspace || 'Not opened'}</span></p>
+          <p className="text-sm">Backend: {error ? 'Connection/scan error' : result ? 'Scan result loaded' : 'Unchecked'}</p>
           <p className="text-sm">Report schema: {result?.result_schema_version ?? '—'} · Feature schema: {result?.feature_schema_version ?? '—'}</p>
-          <p className="text-sm">History: {result ? result.history_complete === false ? 'Không đầy đủ' : 'Đầy đủ theo báo cáo' : '—'}</p>
+          <p className="text-sm">History: {result ? result.history_complete === false ? 'Incomplete' : 'Complete per report' : '—'}</p>
           {error && <p className="text-sm text-rose-300">{error}</p>}
-          <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'setToken' })}>Cập nhật session token</button>
+          <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'setToken' })}>Update Session Token</button>
         </section>{result?.warnings.map((warning, index) => <section key={index} className="gira-card text-sm"><p className="text-amber-300">{warning.code ?? 'WARNING'} {warning.file_path ? `· ${warning.file_path}` : ''}</p><p>{warning.message}</p>{warning.next_action && <p className="text-slate-400">{warning.next_action}</p>}</section>)}</div>}
         {tab === 'warnings' && (result ? (
           <CodeWarningsView
@@ -265,7 +265,7 @@ export function ConnectedApp() {
           />
         ) : (
           <section className="gira-card text-sm text-slate-400">
-            Quét repository trước khi xem cảnh báo mã nguồn. Mở <strong>1. Setup &amp; Scan</strong> để bắt đầu.
+            Scan repository before viewing code warnings. Open <strong>1. Setup &amp; Scan</strong> to begin.
           </section>
         ))}
       </main>
