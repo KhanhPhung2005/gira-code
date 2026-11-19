@@ -47,17 +47,15 @@ export class DashboardPanel {
         case 'setToken':
           await vscode.commands.executeCommand('gira.setSessionToken');
           break;
+        case 'codeWarnings':
+          await vscode.commands.executeCommand('gira.showCodeWarnings');
+          break;
         case 'openFile': {
-          const folder = this.scannedRoot;
           const relative = message.path;
-          if (!folder || typeof relative !== 'string' || !relative || path.isAbsolute(relative) ||
-              relative.includes('\\') || relative.split('/').some((part: string) => part === '..' || part === '.')) { return; }
-          const uri = vscode.Uri.joinPath(folder, ...relative.split('/'));
-          try {
-            const document = await vscode.workspace.openTextDocument(uri);
-            const line = Number.isSafeInteger(message.line) && message.line > 0 ? message.line - 1 : 0;
-            await vscode.window.showTextDocument(document, { selection: new vscode.Range(line, 0, line, 0) });
-          } catch { void vscode.window.showWarningMessage(`GIRA: Không mở được ${relative}.`); }
+          const report = this.lastResult as { files?: Array<{ path: string }> } | undefined;
+          if (typeof relative !== 'string' || !report?.files?.some(file => file.path === relative)) { return; }
+          await vscode.commands.executeCommand('gira.openReviewedSource', relative,
+            Number.isSafeInteger(message.line) && message.line > 0 ? message.line : 1);
           break;
         }
         case 'source': {

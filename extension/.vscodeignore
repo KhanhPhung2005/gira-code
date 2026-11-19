@@ -1,0 +1,9 @@
+src/**
+test/**
+scripts/**
+node_modules/**
+*.log
+*.tsbuildinfo
+package-lock.json
+tsconfig.json
+out/**/*.map
