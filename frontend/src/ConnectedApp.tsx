@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AlertTriangle, FileCode2, RefreshCw, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, FileCode2, RefreshCw, ShieldAlert, TrendingUp, XCircle } from 'lucide-react';
 import { InspectorSetup, type RepositoryState } from './InspectorSetup';
 import { CodeWarningsView, type FindingItem } from './components/CodeWarningsView';
 
@@ -156,6 +156,21 @@ export function ConnectedApp() {
 
   const totalFindingsCount = Object.values(findingsByFile).reduce((acc, items) => acc + items.length, 0);
 
+  const riskyFiles = files.filter(f => {
+    if (result?.pilot_scores && (result.pilot_scores[f.path] ?? 0) >= 0.5) return true;
+    if (f.risk_score != null && (f.risk_score as unknown as number) >= 0.5) return true;
+    if (f.max_complexity != null && f.max_complexity > 10) return true;
+    if (f.churn != null && f.churn >= 50) return true;
+    if (findingsByFile[f.path]?.length > 0) return true;
+    return false;
+  });
+
+  const riskyFunctions = functions.filter(fn => {
+    if (fn.raw_complexity != null && fn.raw_complexity > (complexityThreshold || 10)) return true;
+    if (fn.priority_percentile != null && fn.priority_percentile >= 0.7) return true;
+    return false;
+  });
+
   const nav = [
     ['setup', '1. Setup & Scan', repository?.status === 'ready' ? 'READY' : 'CONFIG'],
     ['progress', '2. Scan Progress', scanning ? 'RUNNING' : result ? 'DONE' : '—'],
@@ -199,6 +214,58 @@ export function ConnectedApp() {
               <span className="badge badge-yellow">Uncalibrated risk ranking</span>
               {hasPilot && <span className="badge badge-yellow">Pilot ML uncalibrated</span>}</div>
             <p className="font-mono text-xs break-all">Commit: {result.full_commit_hash}</p>
+
+            {/* KPI Metric Cards: Total Files, Risky Files, Risky Functions, Total Churn */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 py-2">
+              <div className="p-3 bg-slate-900/90 rounded border border-slate-800 flex flex-col justify-between">
+                <span className="text-[11px] text-slate-400 font-medium flex items-center justify-between">
+                  <span>Total Files</span>
+                  <FileCode2 className="w-4 h-4 text-sky-400" />
+                </span>
+                <div className="mt-2">
+                  <span className="text-2xl font-bold font-mono text-white">{files.length}</span>
+                  <span className="text-[10px] text-slate-500 font-mono block mt-0.5">Scanned Python files</span>
+                </div>
+              </div>
+
+              <div className="p-3 bg-amber-950/20 rounded border border-amber-800/40 flex flex-col justify-between">
+                <span className="text-[11px] text-amber-300 font-medium flex items-center justify-between">
+                  <span>Total Risky Files</span>
+                  <AlertTriangle className="w-4 h-4 text-amber-400" />
+                </span>
+                <div className="mt-2">
+                  <span className="text-2xl font-bold font-mono text-amber-400">{riskyFiles.length}</span>
+                  <span className="text-[10px] text-amber-300/80 font-mono block mt-0.5">
+                    {files.length > 0 ? `${Math.round((riskyFiles.length / files.length) * 100)}% of total files` : 'High churn / complexity'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-3 bg-rose-950/20 rounded border border-rose-800/40 flex flex-col justify-between">
+                <span className="text-[11px] text-rose-300 font-medium flex items-center justify-between">
+                  <span>Total Risky Functions</span>
+                  <ShieldAlert className="w-4 h-4 text-rose-400" />
+                </span>
+                <div className="mt-2">
+                  <span className="text-2xl font-bold font-mono text-rose-400">{riskyFunctions.length}</span>
+                  <span className="text-[10px] text-rose-300/80 font-mono block mt-0.5">
+                    CC &gt; {complexityThreshold} or top priority
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-900/90 rounded border border-slate-800 flex flex-col justify-between">
+                <span className="text-[11px] text-slate-400 font-medium flex items-center justify-between">
+                  <span>Total Churn Lines</span>
+                  <TrendingUp className="w-4 h-4 text-emerald-400" />
+                </span>
+                <div className="mt-2">
+                  <span className="text-2xl font-bold font-mono text-emerald-400">{metric(totalChurn)}</span>
+                  <span className="text-[10px] text-slate-500 font-mono block mt-0.5">Git added &amp; deleted lines</span>
+                </div>
+              </div>
+            </div>
+
             {!result.demo && (
               <div className="flex flex-wrap gap-2">
                 <button className="btn-secondary text-xs" onClick={() => { setTab('warnings'); if (!Object.keys(findingsByFile).length) fetchAllFindings(); }}>

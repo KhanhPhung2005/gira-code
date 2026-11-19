@@ -9,7 +9,8 @@ import {
   Info, 
   CheckCircle2, 
   TrendingUp, 
-  Layers
+  Layers,
+  ShieldAlert
 } from 'lucide-react';
 import { ScanResult, FileMetric } from '../services/api';
 
@@ -28,6 +29,9 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
   const totalAdded = result.files.reduce((acc, f) => acc + f.added_lines, 0);
   const totalDeleted = result.files.reduce((acc, f) => acc + f.deleted_lines, 0);
   const totalChurn = result.files.reduce((acc, f) => acc + f.churn, 0);
+
+  const riskyFiles = result.files.filter(f => (f.risk_score != null && f.risk_score >= 0.5) || f.churn >= 50);
+  const riskyFunctions = (result.functions ?? []).filter(fn => fn.cyclomatic_complexity > 10 || fn.percentile >= 70);
 
   // Export CSV report compliant with FR-11 requirements
   const handleExportCSV = () => {
@@ -106,37 +110,57 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
           </div>
         </div>
 
-        {/* 3 Summary metric cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4">
+        {/* 4 Summary metric cards: Total Files, Total Risky Files, Total Risky Functions, Total Churn */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4">
           <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Total Churn Lines</span>
-            <span className="text-xl font-bold text-sky-400 font-mono mt-0.5 block flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-sky-400" />
-              {totalChurn.toLocaleString()} lines
+            <span className="text-[11px] text-slate-400 font-medium flex items-center justify-between">
+              <span>Total Files</span>
+              <FileCode className="w-4 h-4 text-sky-400" />
+            </span>
+            <span className="text-2xl font-bold text-white font-mono mt-1 block">
+              {result.files.length}
+            </span>
+            <span className="text-[10px] text-slate-500 font-mono mt-1 block">
+              Scanned Python files
+            </span>
+          </div>
+
+          <div className="p-3 bg-amber-950/20 rounded-lg border border-amber-800/40">
+            <span className="text-[11px] text-amber-300 font-medium flex items-center justify-between">
+              <span>Total Risky Files</span>
+              <AlertTriangle className="w-4 h-4 text-amber-400" />
+            </span>
+            <span className="text-2xl font-bold text-amber-400 font-mono mt-1 block">
+              {riskyFiles.length}
+            </span>
+            <span className="text-[10px] text-amber-300/80 font-mono mt-1 block">
+              High priority / churn signal
+            </span>
+          </div>
+
+          <div className="p-3 bg-rose-950/20 rounded-lg border border-rose-800/40">
+            <span className="text-[11px] text-rose-300 font-medium flex items-center justify-between">
+              <span>Total Risky Functions</span>
+              <ShieldAlert className="w-4 h-4 text-rose-400" />
+            </span>
+            <span className="text-2xl font-bold text-rose-400 font-mono mt-1 block">
+              {riskyFunctions.length}
+            </span>
+            <span className="text-[10px] text-rose-300/80 font-mono mt-1 block">
+              High cyclomatic complexity
+            </span>
+          </div>
+
+          <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
+            <span className="text-[11px] text-slate-400 font-medium flex items-center justify-between">
+              <span>Total Churn Lines</span>
+              <TrendingUp className="w-4 h-4 text-emerald-400" />
+            </span>
+            <span className="text-2xl font-bold text-emerald-400 font-mono mt-1 block">
+              {totalChurn.toLocaleString()}
             </span>
             <span className="text-[10px] text-slate-500 font-mono mt-1 block">
               +{totalAdded} added / -{totalDeleted} deleted
-            </span>
-          </div>
-
-          <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Analyzed Python Files</span>
-            <span className="text-xl font-bold text-white font-mono mt-0.5 block flex items-center gap-2">
-              <FileCode className="w-4 h-4 text-emerald-400" />
-              {result.files.length} files
-            </span>
-            <span className="text-[10px] text-slate-500 font-mono mt-1 block">
-              Excluding test/unsupported files
-            </span>
-          </div>
-
-          <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Commit Hash (Pinned SHA)</span>
-            <span className="text-xs font-bold text-slate-300 font-mono mt-1 block truncate">
-              {result.full_commit_hash}
-            </span>
-            <span className="text-[10px] text-emerald-400 font-mono mt-1 block">
-              ✓ Immutable Snapshot
             </span>
           </div>
         </div>
