@@ -84,6 +84,56 @@ export class DashboardPanel {
           }
           break;
         }
+        case 'findings': {
+          const access = this.sourceAccess;
+          const relative = message.path;
+          const threshold = Number.isSafeInteger(message.threshold) && message.threshold >= 1 && message.threshold <= 1000 ? message.threshold : 15;
+          if (!access || typeof relative !== 'string' || !access.paths.has(relative)) { return; }
+          try {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 10000);
+            let response: Response;
+            try {
+              response = await fetch(`${access.endpoint}/api/v1/scans/${access.scanId}/findings?path=${encodeURIComponent(relative)}&complexity_threshold=${threshold}`, {
+                headers: { Authorization: `Bearer ${access.token}` }, redirect: 'error', signal: controller.signal,
+              });
+            } finally { clearTimeout(timeout); }
+            const payload: unknown = await response.json();
+            if (!response.ok || !payload || typeof payload !== 'object') { throw new Error('FINDINGS_UNAVAILABLE'); }
+            this.post({ command: 'findings', scanId: access.scanId, path: relative, findings: payload });
+          } catch {
+            this.post({ command: 'findingsError', scanId: access.scanId, path: relative, message: 'Không tải được cảnh báo tĩnh cho file này.' });
+          }
+          break;
+        }
+        case 'allFindings': {
+          const access = this.sourceAccess;
+          const threshold = Number.isSafeInteger(message.threshold) && message.threshold >= 1 && message.threshold <= 1000 ? message.threshold : 15;
+          if (!access) { return; }
+          try {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 15000);
+            const paths = Array.from(access.paths);
+            const list = await Promise.all(paths.map(async p => {
+              try {
+                const res = await fetch(`${access.endpoint}/api/v1/scans/${access.scanId}/findings?path=${encodeURIComponent(p)}&complexity_threshold=${threshold}`, {
+                  headers: { Authorization: `Bearer ${access.token}` }, redirect: 'error', signal: controller.signal,
+                });
+                if (!res.ok) return null;
+                const data = (await res.json()) as { items?: unknown[] };
+                return { path: p, items: data.items || [] };
+              } catch {
+                return null;
+              }
+            }));
+            clearTimeout(timeout);
+            const valid = list.filter((x): x is { path: string; items: any[] } => x !== null);
+            this.post({ command: 'allFindings', scanId: access.scanId, threshold, findingsByFile: valid });
+          } catch {
+            this.post({ command: 'findingsError', scanId: access.scanId, path: '', message: 'Không tải được toàn bộ danh sách cảnh báo tĩnh.' });
+          }
+          break;
+        }
       }
     });
   }

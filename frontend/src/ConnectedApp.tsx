@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, FileCode2, RefreshCw, XCircle } from 'lucide-react';
 import { InspectorSetup, type RepositoryState } from './InspectorSetup';
+import { CodeWarningsView, type FindingItem } from './components/CodeWarningsView';
+
+type TabKey = 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'warnings';
 
 type FileRow = {
   path: string; added_lines: number | null; deleted_lines: number | null;
@@ -30,6 +33,9 @@ type HostMessage =
   | { command: 'result'; result: ScanResult }
   | { command: 'source'; scanId: string; path: string; content: string }
   | { command: 'sourceError'; scanId: string; path: string; message: string }
+  | { command: 'findings'; scanId: string; path: string; findings: { items: FindingItem[]; complexity_threshold: number } }
+  | { command: 'allFindings'; scanId: string; threshold: number; findingsByFile: Array<{ path: string; items: FindingItem[] }> }
+  | { command: 'findingsError'; scanId: string; path: string; message: string }
   | { command: 'error'; message: string };
 type Host = { postMessage(message: unknown): void };
 declare global { interface Window { acquireVsCodeApi?: () => Host } }
@@ -37,7 +43,7 @@ const host = window.acquireVsCodeApi?.();
 const metric = (value: number | null | undefined) => value == null ? '—' : value.toLocaleString();
 
 export function ConnectedApp() {
-  const [tab, setTab] = useState<'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics'>('setup');
+  const [tab, setTab] = useState<TabKey>('setup');
   const [workspace, setWorkspace] = useState('');
   const [revision, setRevision] = useState('HEAD');
   const [scanning, setScanning] = useState(false);
@@ -49,6 +55,10 @@ export function ConnectedApp() {
   const [selectedPath, setSelectedPath] = useState('');
   const [source, setSource] = useState('');
   const [sourceError, setSourceError] = useState('');
+  const [findingsByFile, setFindingsByFile] = useState<Record<string, FindingItem[]>>({});
+  const [loadingFindings, setLoadingFindings] = useState(false);
+  const [findingsError, setFindingsError] = useState('');
+  const [complexityThreshold, setComplexityThreshold] = useState(15);
   const selectedPathRef = useRef('');
   const scanIdRef = useRef('');
 
@@ -57,8 +67,8 @@ export function ConnectedApp() {
       const message = event.data;
       if (!message || typeof message.command !== 'string') { return; }
       if (message.command === 'workspace') { setWorkspace(message.path); }
-      if (message.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics'].includes(message.tab)) {
-        setTab(message.tab as 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics');
+      if (message.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'warnings'].includes(message.tab)) {
+        setTab(message.tab as TabKey);
       }
       if (message.command === 'repository') {
         setRepository(message);
@@ -73,10 +83,25 @@ export function ConnectedApp() {
         setScanning(false); setError(''); setResult(message.result); setPercent(100); setTab('report');
         scanIdRef.current = message.result.scan_id;
         selectedPathRef.current = ''; setSelectedPath(''); setSource(''); setSourceError('');
+        setFindingsByFile({}); setFindingsError('');
         if (message.result.workspace_path) { setWorkspace(message.result.workspace_path); }
       }
       if (message.command === 'source' && message.scanId === scanIdRef.current && message.path === selectedPathRef.current) { setSource(message.content); setSourceError(''); }
       if (message.command === 'sourceError' && message.scanId === scanIdRef.current && message.path === selectedPathRef.current) { setSourceError(message.message); setSource(''); }
+      if (message.command === 'findings' && message.scanId === scanIdRef.current) {
+        setFindingsByFile(prev => ({ ...prev, [message.path]: message.findings.items }));
+        setLoadingFindings(false);
+      }
+      if (message.command === 'allFindings' && message.scanId === scanIdRef.current) {
+        const next: Record<string, FindingItem[]> = {};
+        message.findingsByFile.forEach(f => { next[f.path] = f.items; });
+        setFindingsByFile(next);
+        setLoadingFindings(false);
+      }
+      if (message.command === 'findingsError') {
+        setFindingsError(message.message);
+        setLoadingFindings(false);
+      }
       if (message.command === 'error') { setScanning(false); setError(message.message); setTab('progress'); }
     };
     window.addEventListener('message', receive);
@@ -95,6 +120,16 @@ export function ConnectedApp() {
     setSelectedPath(path); setSource(''); setSourceError('Đang tải mã nguồn tại commit đã quét…');
     setTab('inspection'); host?.postMessage({ command: 'source', path });
   };
+  const fetchAllFindings = (thresh = complexityThreshold) => {
+    setLoadingFindings(true);
+    setFindingsError('');
+    host?.postMessage({ command: 'allFindings', threshold: thresh });
+  };
+  const fetchFileFindings = (path: string, thresh = complexityThreshold) => {
+    setLoadingFindings(true);
+    setFindingsError('');
+    host?.postMessage({ command: 'findings', path, threshold: thresh });
+  };
   const files = result?.files ?? [];
   const functions = result?.functions ?? [];
   const rankedFiles = [...files].sort((a, b) => (b.churn ?? -1) - (a.churn ?? -1) || a.path.localeCompare(b.path));
@@ -104,12 +139,15 @@ export function ConnectedApp() {
   const totalChurn = files.reduce((sum, file) => sum + (file.churn ?? 0), 0);
   const hasPilot = !!result?.pilot_scores;
 
+  const totalFindingsCount = Object.values(findingsByFile).reduce((acc, items) => acc + items.length, 0);
+
   const nav = [
     ['setup', '1. Setup & Scan', repository?.status === 'ready' ? 'READY' : 'CONFIG'],
     ['progress', '2. Scan Progress', scanning ? 'RUNNING' : result ? 'DONE' : '—'],
     ['report', '3. Analysis Report', result ? `${files.length} FILES` : '—'],
     ['inspection', '4. Code & Inspection', result ? `${functions.length} FUNCS` : '—'],
     ['diagnostics', '5. Diagnostics & Warnings', `${(result?.warnings.length ?? repository?.warnings?.length ?? 0)} ISSUES`],
+    ['warnings', '6. Code Warnings', result ? (totalFindingsCount > 0 ? `${totalFindingsCount} HINTS` : 'ACTIVE') : '—'],
   ] as const;
 
   return <div className="inspector-shell min-h-screen bg-[#0b0c0e] text-slate-200 text-xs">
@@ -145,7 +183,16 @@ export function ConnectedApp() {
               <span className="badge badge-yellow">Chưa có risk score chính thức</span>
               {hasPilot && <span className="badge badge-yellow">Pilot ML chưa kiểm định</span>}</div>
             <p className="font-mono text-xs break-all">Commit: {result.full_commit_hash}</p>
-            {!result.demo && <button className="btn-secondary text-xs" onClick={() => host?.postMessage({ command: 'codeWarnings' })}>Cảnh báo code (VS Code)</button>}
+            {!result.demo && (
+              <div className="flex flex-wrap gap-2">
+                <button className="btn-secondary text-xs" onClick={() => { setTab('warnings'); if (!Object.keys(findingsByFile).length) fetchAllFindings(); }}>
+                  🛡️ Xem Cảnh báo tĩnh (Mục 6)
+                </button>
+                <button className="btn-secondary text-xs" onClick={() => host?.postMessage({ command: 'codeWarnings' })}>
+                  Mở Cảnh báo trên Editor (VS Code)
+                </button>
+              </div>
+            )}
             <p className="text-xs text-slate-400">Revision: {result.revision} · Schema: {result.feature_schema_version ?? 'Git prototype'} · {files.length} file · {functions.length} hàm · {metric(totalChurn)} dòng churn</p>
             {result.snapshot_timestamp && <p className="text-xs text-slate-400">Snapshot: {new Date(result.snapshot_timestamp * 1000).toLocaleString('vi-VN')}</p>}
             {result.function_analysis && <p className="text-xs text-slate-400">Phân tích hàm: {result.function_analysis.function_analysis_status} · {result.function_analysis.parsed_files} file thành công · {result.function_analysis.failed_files} lỗi · {result.function_analysis.skipped_files} bỏ qua</p>}
@@ -196,6 +243,31 @@ export function ConnectedApp() {
           {error && <p className="text-sm text-rose-300">{error}</p>}
           <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'setToken' })}>Cập nhật session token</button>
         </section>{result?.warnings.map((warning, index) => <section key={index} className="gira-card text-sm"><p className="text-amber-300">{warning.code ?? 'WARNING'} {warning.file_path ? `· ${warning.file_path}` : ''}</p><p>{warning.message}</p>{warning.next_action && <p className="text-slate-400">{warning.next_action}</p>}</section>)}</div>}
+        {tab === 'warnings' && (result ? (
+          <CodeWarningsView
+            commitHash={result.full_commit_hash}
+            revision={result.revision}
+            files={files}
+            findingsByFile={findingsByFile}
+            loading={loadingFindings}
+            error={findingsError}
+            threshold={complexityThreshold}
+            onThresholdChange={newT => {
+              setComplexityThreshold(newT);
+              fetchAllFindings(newT);
+            }}
+            onRefreshFile={fetchFileFindings}
+            onRefreshAll={fetchAllFindings}
+            onOpenFileInEditor={openFile}
+            onFetchSource={inspect}
+            sourceContent={source}
+            sourcePath={selectedPath}
+          />
+        ) : (
+          <section className="gira-card text-sm text-slate-400">
+            Quét repository trước khi xem cảnh báo mã nguồn. Mở <strong>1. Setup &amp; Scan</strong> để bắt đầu.
+          </section>
+        ))}
       </main>
     </div>
     </div>

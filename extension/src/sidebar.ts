@@ -29,6 +29,7 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
       <button data-tab="report"><span>3. Analysis Report</span><small id="report-state">—</small></button>
       <button data-tab="inspection"><span>4. Code &amp; Inspection</span><small id="inspection-state">—</small></button>
       <button data-tab="diagnostics"><span>5. Diagnostics &amp; Warnings</span><small id="diagnostics-state">—</small></button>
+      <button data-tab="warnings"><span>6. Code Warnings</span><small id="warnings-state">—</small></button>
       <footer><div><span>ENGINE</span><span>Git + Python AST</span></div><div><span>ML</span><span id="ml-state">Chưa bật</span></div></footer>
       <script nonce="${nonce}">const vscode=acquireVsCodeApi();
       document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(item=>item.classList.remove('active'));button.classList.add('active');vscode.postMessage({command:'navigate',tab:button.dataset.tab})});
@@ -38,6 +39,7 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
       document.getElementById('report-state').textContent=m.files==null?'—':m.files+' FILES';
       document.getElementById('inspection-state').textContent=m.functions==null?'—':m.functions+' FUNCS';
       document.getElementById('diagnostics-state').textContent=m.warnings+' ISSUES';
+      const ws=document.getElementById('warnings-state');if(ws)ws.textContent=m.hasResult?'ACTIVE':'—';
       document.getElementById('ml-state').textContent=m.pilot?'Pilot chưa kiểm định':'Chưa bật';}});
       vscode.postMessage({command:'ready'});</script></body></html>`;
     view.webview.onDidReceiveMessage(message => {
@@ -45,7 +47,7 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
         this.post({ command: 'workspace', path: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '' });
         if (this.lastState) { this.post(this.lastState); }
       }
-      if (message?.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics'].includes(message.tab)) {
+      if (message?.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'warnings'].includes(message.tab)) {
         void vscode.commands.executeCommand('gira.showReport').then(() => {
           vscode.commands.executeCommand('gira.navigate', message.tab);
         });
