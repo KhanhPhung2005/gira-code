@@ -12,6 +12,10 @@ type Props = {
   workspace: string; revision: string; onRevision(value: string): void; onScan(): void;
   onToken(): void; scanning: boolean; repository: RepositoryState | null;
   resultFiles: number | null; resultWarnings: Array<{ code?: string; message: string; file_path?: string | null; next_action?: string | null }>;
+  sourceType?: 'local' | 'github';
+  onSourceType?: (type: 'local' | 'github') => void;
+  githubUrl?: string;
+  onGithubUrl?: (url: string) => void;
 };
 
 const card = 'border border-[#2a3039] bg-[#14171c] p-4';
@@ -32,7 +36,7 @@ function statusText(status: RepositoryState['status'] | undefined): string {
 }
 
 export function InspectorSetup({ workspace, revision, onRevision, onScan, onToken, scanning,
-  repository, resultFiles, resultWarnings }: Props) {
+  repository, resultFiles, resultWarnings, sourceType = 'local', onSourceType, githubUrl = '', onGithubUrl }: Props) {
   const root = repository?.rootPath || workspace;
   const parts = root.split(/[\\/]/).filter(Boolean);
   const name = parts.length ? parts[parts.length - 1] : 'No Git root open';
@@ -44,14 +48,61 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
     <div className="grid gap-3 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">
       <div className="space-y-3">
         <section className={card}>
-          <div className="mb-3 flex items-center justify-between gap-2"><h2 className={heading}>▣ 1. Local workspace target</h2>
+          <div className="mb-3 flex items-center justify-between gap-2"><h2 className={heading}>▣ 1. Target Repository & Source</h2>
             <span className={ready ? 'text-emerald-400 text-[10px]' : 'text-amber-300 text-[10px]'}>{statusText(repository?.status)}</span></div>
-          <div className="space-y-2 bg-[#0e1013] p-3 font-mono">
-            <div className="grid grid-cols-[120px_1fr] gap-3"><span className={label}>Repository</span><span className="text-slate-200 break-all">{name}</span></div>
-            <div className="grid grid-cols-[120px_1fr] gap-3"><span className={label}>Workspace path</span><span className="text-slate-300 break-all">{workspace || 'Not opened'}</span></div>
-            <div className="grid grid-cols-[120px_1fr] gap-3"><span className={label}>Backend root</span><span className="text-slate-300 break-all">{repository?.rootPath ?? 'Unverified'}</span></div>
+
+          <div className="flex gap-1 mb-3 bg-[#0e1013] p-1 border border-[#2a3039]">
+            <button
+              type="button"
+              onClick={() => onSourceType?.('local')}
+              className={`flex-1 py-1 px-2 text-center text-xs font-semibold rounded transition-all ${
+                sourceType === 'local'
+                  ? 'bg-[#087dcc] text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Local Workspace
+            </button>
+            <button
+              type="button"
+              onClick={() => onSourceType?.('github')}
+              className={`flex-1 py-1 px-2 text-center text-xs font-semibold rounded transition-all ${
+                sourceType === 'github'
+                  ? 'bg-[#087dcc] text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              GitHub URL
+            </button>
           </div>
-          {ready && repository.rootPath && workspace && repository.rootPath.toLowerCase().replace(/\\/g, '/') !== workspace.toLowerCase().replace(/\\/g, '/') &&
+
+          {sourceType === 'local' ? (
+            <div className="space-y-2 bg-[#0e1013] p-3 font-mono">
+              <div className="grid grid-cols-[120px_1fr] gap-3"><span className={label}>Repository</span><span className="text-slate-200 break-all">{name}</span></div>
+              <div className="grid grid-cols-[120px_1fr] gap-3"><span className={label}>Workspace path</span><span className="text-slate-300 break-all">{workspace || 'Not opened'}</span></div>
+              <div className="grid grid-cols-[120px_1fr] gap-3"><span className={label}>Backend root</span><span className="text-slate-300 break-all">{repository?.rootPath ?? 'Unverified'}</span></div>
+            </div>
+          ) : (
+            <div className="space-y-2 bg-[#0e1013] p-3 font-mono">
+              <label htmlFor="githubUrl" className={label}>Public GitHub Repository URL</label>
+              <div className="mt-1 flex items-center gap-2 border border-[#343b48] bg-[#14171c] px-3 py-2">
+                <FolderGit2 className="h-4 w-4 text-sky-400 shrink-0" />
+                <input
+                  id="githubUrl"
+                  value={githubUrl}
+                  onChange={event => onGithubUrl?.(event.target.value)}
+                  placeholder="https://github.com/pallets/jinja"
+                  className="w-full bg-transparent font-mono text-slate-100 outline-none text-xs"
+                  aria-label="GitHub Repository URL"
+                />
+              </div>
+              <p className="text-[11px] text-slate-400 font-sans mt-1">
+                Backend will import the public repository via GitHub API and extract Git metrics.
+              </p>
+            </div>
+          )}
+
+          {sourceType === 'local' && ready && repository.rootPath && workspace && repository.rootPath.toLowerCase().replace(/\\/g, '/') !== workspace.toLowerCase().replace(/\\/g, '/') &&
             <p className="mt-2 text-amber-300">Workspace and backend Git root differ. Open the matching repository before scanning.</p>}
         </section>
 
@@ -93,8 +144,14 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
         </section>
         <section className={card}>
           <button className="w-full bg-[#087dcc] px-4 py-3 font-bold uppercase tracking-wider text-white disabled:opacity-50"
-            disabled={scanning || !revision.trim()} onClick={onScan}><span className="inline-flex items-center gap-2"><Play className="h-4 w-4" />{scanning ? 'Scanning…' : 'Scan repository'}</span></button>
-          <p className="mt-2 text-[11px] leading-4 text-slate-400">Backend analyzes Git blobs at the selected commit; does not execute repository code.</p>
+            disabled={scanning || !revision.trim() || (sourceType === 'github' && !githubUrl.trim())} onClick={onScan}>
+            <span className="inline-flex items-center gap-2"><Play className="h-4 w-4" />{scanning ? 'Scanning…' : sourceType === 'github' ? 'Scan GitHub Repository' : 'Scan repository'}</span>
+          </button>
+          <p className="mt-2 text-[11px] leading-4 text-slate-400">
+            {sourceType === 'github'
+              ? 'Backend imports GitHub public tree at selected revision into a local session sandbox.'
+              : 'Backend analyzes Git blobs at the selected commit; does not execute repository code.'}
+          </p>
         </section>
         <section className={card}>
           <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-sky-400" /><h3 className={heading}>Local Daemon Connection</h3></div>

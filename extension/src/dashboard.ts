@@ -38,7 +38,12 @@ export class DashboardPanel {
           break;
         case 'scan':
           if (typeof message.revision === 'string') {
-            await vscode.commands.executeCommand('gira.scan', message.revision);
+            const githubUrl = typeof message.githubUrl === 'string' && message.githubUrl.trim() ? message.githubUrl.trim() : undefined;
+            if (githubUrl) {
+              await vscode.commands.executeCommand('gira.scan', message.revision, githubUrl);
+            } else {
+              await vscode.commands.executeCommand('gira.scan', message.revision);
+            }
           }
           break;
         case 'cancel':

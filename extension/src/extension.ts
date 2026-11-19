@@ -105,21 +105,23 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     } catch (error) { void vscode.window.showErrorMessage(`GIRA: ${explainError(error)}`); }
   }));
-  context.subscriptions.push(vscode.commands.registerCommand('gira.scan', async (requestedRevision?: string) => {
+  context.subscriptions.push(vscode.commands.registerCommand('gira.scan', async (requestedRevision?: string, requestedGithubUrl?: string) => {
     if (scanning) { void vscode.window.showInformationMessage('GIRA: A scan is already in progress.'); return; }
     scanning = true;
     let scanSucceeded = false;
     let scanFailed = false;
     try {
-      const source = await vscode.window.showQuickPick(['Local Workspace', 'GitHub URL'], { title: 'GIRA: Select Scan Source' });
-      if (!source) { return; }
-      let githubUrl: string | undefined;
+      let githubUrl: string | undefined = requestedGithubUrl?.trim() || undefined;
       let githubSessionId: string | undefined;
-      if (source === 'GitHub URL') {
-        githubUrl = await vscode.window.showInputBox({ title: 'GIRA: Scan GitHub', prompt: 'Public repository URL, e.g. https://github.com/pallets/jinja', ignoreFocusOut: true,
-          validateInput: value => /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+\/?$/.test(value.trim()) ? undefined : 'Please enter a valid URL in the format https://github.com/owner/repo.' });
-        if (!githubUrl) { return; }
-        githubUrl = githubUrl.trim();
+      if (githubUrl === undefined) {
+        const source = await vscode.window.showQuickPick(['Local Workspace', 'GitHub URL'], { title: 'GIRA: Select Scan Source' });
+        if (!source) { return; }
+        if (source === 'GitHub URL') {
+          githubUrl = await vscode.window.showInputBox({ title: 'GIRA: Scan GitHub', prompt: 'Public repository URL, e.g. https://github.com/pallets/jinja', ignoreFocusOut: true,
+            validateInput: value => /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+\/?$/.test(value.trim()) ? undefined : 'Please enter a valid URL in the format https://github.com/owner/repo.' });
+          if (!githubUrl) { return; }
+          githubUrl = githubUrl.trim();
+        }
       }
       const folders = vscode.workspace.workspaceFolders;
       if (!githubUrl && !folders?.length) { void vscode.window.showWarningMessage('GIRA: Please open a Git root directory before running Scan.'); return; }

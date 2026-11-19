@@ -44,6 +44,8 @@ const metric = (value: number | null | undefined) => value == null ? '—' : val
 
 export function ConnectedApp() {
   const [tab, setTab] = useState<TabKey>('setup');
+  const [sourceType, setSourceType] = useState<'local' | 'github'>('local');
+  const [githubUrl, setGithubUrl] = useState('');
   const [workspace, setWorkspace] = useState('');
   const [revision, setRevision] = useState('HEAD');
   const [scanning, setScanning] = useState(false);
@@ -112,7 +114,20 @@ export function ConnectedApp() {
   const scan = () => {
     if (!host) { setError('Open this view inside the VS Code extension.'); return; }
     if (!revision.trim()) { setError('Enter a valid revision or commit SHA.'); return; }
-    host.postMessage({ command: 'scan', revision: revision.trim() });
+    if (sourceType === 'github') {
+      const url = githubUrl.trim();
+      if (!/^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+\/?$/.test(url)) {
+        setError('Please enter a valid GitHub URL in the format https://github.com/owner/repo.');
+        setTab('setup');
+        return;
+      }
+    }
+    setError('');
+    host.postMessage({ 
+      command: 'scan', 
+      revision: revision.trim(),
+      githubUrl: sourceType === 'github' ? githubUrl.trim() : undefined
+    });
   };
   const openFile = (path: string, line = 1) => host?.postMessage({ command: 'openFile', path, line });
   const inspect = (path: string) => {
@@ -166,7 +181,8 @@ export function ConnectedApp() {
         <main className="flex-1 min-w-0 p-2 md:p-3 space-y-3">
         {tab === 'setup' && <InspectorSetup workspace={workspace} revision={revision} onRevision={setRevision}
           onScan={scan} onToken={() => host?.postMessage({ command: 'setToken' })} scanning={scanning}
-          repository={repository} resultFiles={result ? files.length : null} resultWarnings={result?.warnings ?? []} />}
+          repository={repository} resultFiles={result ? files.length : null} resultWarnings={result?.warnings ?? []}
+          sourceType={sourceType} onSourceType={setSourceType} githubUrl={githubUrl} onGithubUrl={setGithubUrl} />}
         {tab === 'progress' && <section className="gira-card space-y-4">
           <div className="flex items-center gap-2 text-sky-300"><Activity className="w-5 h-5" /><h2 className="font-semibold">Scan Progress</h2></div>
           <p className="text-sm">{progress}</p>
