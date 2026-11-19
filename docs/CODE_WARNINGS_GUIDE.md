@@ -23,7 +23,7 @@ File ML scores are not used to choose individual lines. Source is compiled only 
 
 ## Local editor safety
 
-Visible local Python files are annotated only when they belong to the scanned root and their text matches the pinned blob after CRLF/CR normalization to LF. Real content edits immediately remove diagnostics and highlights; the status bar explains that results are stale. Undoing edits or restoring matching content permits annotations again. Changing the threshold reloads the findings. Late responses from older scans are ignored. Switching scans clears old annotations.
+Visible local Python files are annotated only when they belong to the scanned root and their text matches the pinned blob after CRLF/CR normalization to LF. Real content edits immediately remove diagnostics and highlights; the status bar explains that results are stale. Undoing edits or restoring matching content permits annotations again. Changing the threshold reloads the findings. Late responses from older scans are ignored. Switching scans clears old annotations. Closing a document removes its Problems entries and highlights; late responses cannot restore them. Reopening validates the current text against the pinned snapshot again, so edits made on disk while closed cannot leave old line markers visible.
 
 Tokens remain in the extension host. The webview only sends intent; it never receives the token. GitHub source/findings requests use the same validated `/github/{session_id}` prefix as the scan. The backend allows only files recorded in the completed report and reuses the source-preview size limit of 256 KiB. The extension rejects mismatched SHA, scan, path, rule severity and invalid line ranges.
 
@@ -64,6 +64,7 @@ Positions are 1-based, inclusive lines, displayed as whole-line backgrounds and 
 - Local scan: set threshold 2 for a fixture containing a function with one `if`; verify yellow and identical Problems/hover values.
 - Open a Python file containing invalid syntax at the scanned commit; verify red on the actual syntax-error line.
 - Insert a line in the local workspace file; verify old markers vanish and the stale status appears. Undo the insertion; verify markers return.
+- Close an annotated local document: its Problems entries should disappear. Edit it externally, reopen it, and verify stale markers remain hidden; restoring snapshot content permits annotations again.
 - Scan a GitHub URL, then use a function navigation button; verify the read-only source matches the displayed SHA and cannot overwrite a workspace file.
 - Repeat with a new scan and change the threshold; verify old decorations are cleared.
 

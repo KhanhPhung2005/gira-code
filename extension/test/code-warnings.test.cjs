@@ -3,12 +3,12 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
 const sha = 'a'.repeat(40);
-let provider, change, configChange, visibleChange;
+let provider, change, configChange, visibleChange, closeDocument;
 let threshold = 15, fetches = [], warnings = [], infos = [], status = [], diagnostics, opened = [];
 const disposable = () => ({ dispose() {} });
 function uri(scheme, p, query='') { return { scheme, path:p, fsPath:p, query,
   toString() { return scheme + ':' + p + '?' + query; } }; }
-function document(u, content) { return { uri:u, text:content, getText(){return this.text;},
+function document(u, content) { return { uri:u, text:content, isClosed:false, getText(){return this.text;},
   get lineCount(){return this.text.split('\n').length;}, lineAt(i){return {text:this.text.split('\n')[i]};} }; }
 function editor(doc) { return { document:doc, marks:new Map(), setDecorations(type, values){this.marks.set(type,values);} }; }
 const vscode = {
@@ -24,6 +24,7 @@ const vscode = {
  workspace:{
   registerTextDocumentContentProvider(s,p){assert.equal(s,'gira-snapshot');provider=p;return disposable();},
   onDidChangeTextDocument(fn){change=fn;return disposable();},
+  onDidCloseTextDocument(fn){closeDocument=fn;return disposable();},
   onDidChangeConfiguration(fn){configChange=fn;return disposable();},
   getConfiguration(){return {get:()=>threshold};},
   async openTextDocument(u){return document(u,provider.provideTextDocumentContent(u));},
@@ -128,5 +129,49 @@ for(const rule of ['GIRA_UNREACHABLE_CODE','GIRA_NESTED_TEST'])test('display '+r
   c.setReport(report,{endpoint:'http://127.0.0.1:8765',token:'secret'});await c.open('sample.py');
   const items=diagnostics.get(opened[0].document.uri.toString());
   assert.equal(items[0].code,rule);assert.equal(items[0].severity,1);
+ }finally{c.dispose();global.fetch=originalFetch;}
+});
+
+
+test('closing removes Problems; external edits while closed are revalidated on reopen',async()=>{
+ reset();installFetch();const c=new CodeWarnings();
+ const u=uri('file',path.join(root,'sample.py'));
+ const local=editor(document(u,content));vscode.window.visibleTextEditors=[local];
+ try{
+  c.setReport(report,{endpoint:'http://127.0.0.1:8765',token:'secret',root:uri('file',root)});await flush();
+  assert.equal(diagnostics.get(u.toString()).length,1);
+  local.document.isClosed=true;closeDocument(local.document);
+  vscode.window.visibleTextEditors=[];
+  assert.equal(diagnostics.has(u.toString()),false);
+  assert.equal([...local.marks.values()].flat().length,0);
+  // Các thay đổi trên ổ đĩa ngoài không tạo ra sự kiện onDidChangeTextDocument đối với một tập tin đã đóng.
+  const reopened=editor(document(u,'# changed outside editor\n'+content));
+  vscode.window.visibleTextEditors=[reopened];visibleChange([reopened]);await flush();
+  assert.equal(diagnostics.has(u.toString()),false);
+  assert.equal([...reopened.marks.values()].flat().length,0);
+  reopened.document.isClosed=true;closeDocument(reopened.document);
+  const restored=editor(document(u,content));
+  vscode.window.visibleTextEditors=[restored];visibleChange([restored]);await flush();
+  assert.equal(diagnostics.get(u.toString()).length,1);
+ }finally{c.dispose();global.fetch=originalFetch;}
+});
+
+test('late response for closed document cannot overwrite reopened document diagnostics',async()=>{
+ reset();installFetch();const fetchNow=global.fetch;const gates=[];
+ global.fetch=(url,options)=>new Promise(resolve=>gates.push(async()=>resolve(await fetchNow(url,options))));
+ const c=new CodeWarnings();const u=uri('file',path.join(root,'sample.py'));
+ const local=editor(document(u,content));vscode.window.visibleTextEditors=[local];
+ try{
+  c.setReport(report,{endpoint:'http://127.0.0.1:8765',token:'secret',root:uri('file',root)});
+  local.document.isClosed=true;closeDocument(local.document);vscode.window.visibleTextEditors=[];
+  await Promise.all(gates.map(release=>release()));await flush();
+  assert.equal(diagnostics.has(u.toString()),false);
+  assert.equal([...local.marks.values()].flat().length,0);
+  const reopened=editor(document(u,content));
+  vscode.window.visibleTextEditors=[reopened];visibleChange([reopened]);await flush();
+  assert.equal(diagnostics.get(u.toString()).length,1);
+  // Hàm gọi lại của trình chỉnh sửa cũ không được phép xóa các thông tin chẩn đoán hợp lệ của tài liệu mới.
+  visibleChange([local]);await flush();
+  assert.equal(diagnostics.get(u.toString()).length,1);
  }finally{c.dispose();global.fetch=originalFetch;}
 });

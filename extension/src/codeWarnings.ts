@@ -10,7 +10,7 @@ export function sameSnapshotText(a: string, b: string): boolean {
   return a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
 }
 
-/** All markers are bound to a pinned scan; local text must match exactly. */
+/**Tất cả các điểm đánh dấu đều được liên kết với bản quét đã ghim; văn bản cục bộ phải khớp chính xác. */
 export class CodeWarnings implements vscode.Disposable {
   private report?: ScanResult;
   private access?: Access;
@@ -41,6 +41,14 @@ export class CodeWarnings implements vscode.Disposable {
         if (e.document.uri.toString() === event.document.uri.toString()) {
           this.clear(e); void this.refresh(e);
         }
+      }
+    }));
+    this.disposables.push(vscode.workspace.onDidCloseTextDocument(document => {
+      // Các tệp cục bộ đã đóng có thể thay đổi trên ổ đĩa mà không cần sự kiện văn bản-tài liệu.
+      this.diagnostics.delete(document.uri);
+      this.stale.delete(document.uri.toString());
+      for (const editor of vscode.window.visibleTextEditors) {
+        if (editor.document === document) { this.clear(editor); }
       }
     }));
     this.disposables.push(vscode.workspace.onDidChangeConfiguration(event => {
@@ -103,6 +111,7 @@ export class CodeWarnings implements vscode.Disposable {
   }
 
   private apply(editor: vscode.TextEditor, bundle: Bundle): void {
+    if (editor.document.isClosed) { return; }
     if (!sameSnapshotText(editor.document.getText(), bundle.content)) { this.clear(editor); this.diagnostics.delete(editor.document.uri); return; }
     const markers = bundle.items.map(f => ({ finding: f, range: new vscode.Range(f.start_line - 1, 0,
       f.end_line - 1, editor.document.lineAt(f.end_line - 1).text.length) }));
@@ -129,7 +138,7 @@ export class CodeWarnings implements vscode.Disposable {
     if (!relative || !this.report?.files.some(f => f.path === relative)) { return; }
     try {
       const bundle = await this.bundle(relative);
-      if (generation === this.generation) {
+      if (generation === this.generation && !editor.document.isClosed) {
         const key = editor.document.uri.toString();
         if (!sameSnapshotText(editor.document.getText(), bundle.content) && !this.stale.has(key)) {
           this.stale.add(key);
@@ -137,7 +146,7 @@ export class CodeWarnings implements vscode.Disposable {
         } else if (sameSnapshotText(editor.document.getText(), bundle.content)) { this.stale.delete(key); }
         this.apply(editor, bundle);
       }
-    } catch { /* Opening a file explicitly reports errors; background refresh stays quiet. */ }
+    } catch { /* Việc mở một tập tin sẽ báo lỗi rõ ràng; quá trình làm mới nền diễn ra mà không gây ra lỗi nào. */ }
   }
 
   async open(relative?: string, line = 1): Promise<void> {
