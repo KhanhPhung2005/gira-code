@@ -7,9 +7,16 @@ import { DashboardPanel } from './dashboard';
 import { GiraSidebarProvider } from './sidebar';
 import { GiraStatusBar } from './status';
 import { AnnotationController } from './editorAnnotations';
+import { CodeWarnings } from './codeWarnings';
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('GIRA');
+  const codeWarnings = typeof vscode.workspace.registerTextDocumentContentProvider === 'function' && typeof vscode.languages?.createDiagnosticCollection === 'function'
+    && typeof vscode.window.createTextEditorDecorationType === 'function' ? new CodeWarnings() : undefined;
+  if (codeWarnings) { context.subscriptions.push(codeWarnings); }
+  context.subscriptions.push(vscode.commands.registerCommand('gira.showCodeWarnings', () => codeWarnings?.open()));
+  context.subscriptions.push(vscode.commands.registerCommand('gira.openReviewedSource', (file: string, line?: number) => codeWarnings?.open(file, line)));
+
   let scanning = false;
   let active: AbortController | undefined;
   let panel: vscode.WebviewPanel | undefined;
@@ -183,6 +190,9 @@ export function activate(context: vscode.ExtensionContext): void {
       });
       previous = { result, name, stub };
       let reviewPriority: Awaited<ReturnType<typeof fetchReviewPriority>>;
+      codeWarnings?.setReport(stub ? undefined : result, stub ? undefined : {
+        endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token, root: folder?.uri,
+      });
       sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
         functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
       if (DashboardPanel.current) {
@@ -201,7 +211,7 @@ export function activate(context: vscode.ExtensionContext): void {
           workspace_path: githubUrl ?? folder!.uri.fsPath }, folder?.uri, stub ? undefined : { endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token });
       } else {
         if (!panel) {
-          panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Report', vscode.ViewColumn.One, { enableScripts: false, localResourceRoots: [] });
+          panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Report', vscode.ViewColumn.One, { enableScripts: false, enableCommandUris: ['gira.showCodeWarnings', 'gira.openReviewedSource'], localResourceRoots: [] });
           panel.onDidDispose(() => { panel = undefined; previous = undefined; }, undefined, context.subscriptions);
         }
         panel.title = stub ? 'GIRA — Simulated result' : 'GIRA — Git result';

@@ -2,7 +2,7 @@
   "name": "gira",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.2.4",
+  "version": "0.2.9",
   "private": true,
   "publisher": "gira-c1se74",
   "engines": { "vscode": "^1.85.0" },
@@ -11,6 +11,7 @@
   "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": false },
   "contributes": {
     "commands": [
+      { "command": "gira.showCodeWarnings", "title": "Show Code Warnings", "category": "GIRA" },
       { "command": "gira.scan", "title": "%command.scan%", "category": "GIRA" },
       { "command": "gira.showReport", "title": "%command.showReport%", "category": "GIRA" },
       { "command": "gira.setSessionToken", "title": "%command.setSessionToken%", "category": "GIRA" },
@@ -26,6 +27,7 @@
     "configuration": {
       "title": "GIRA",
       "properties": {
+        "gira.complexityWarningThreshold": { "type": "integer", "default": 15, "minimum": 1, "maximum": 1000, "description": "Function complexity threshold for review hints; not a defect probability." },
         "gira.apiVersion": { "type": "string", "enum": ["v1", "v2"], "default": "v1", "description": "%config.apiVersion%" },
         "gira.mode": { "type": "string", "enum": ["service", "stub"], "default": "service", "description": "%config.mode%" },
         "gira.serviceUrl": { "type": "string", "default": "http://127.0.0.1:8765", "scope": "machine", "description": "%config.serviceUrl%" },

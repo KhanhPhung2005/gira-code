@@ -115,3 +115,6 @@ Bản này hỗ trợ GitHub public qua HTTPS. Thời hạn tải là 90 giây; 
 100 giây cho bước nhập URL trước thời hạn quét được cấu hình. Bấm Cancel dừng chờ ở
 extension; tác vụ backend đã bắt đầu có thể tiếp tục tới thời hạn. Các bản tải được
 giữ trên máy backend để truy vết và có thể dọn khi đã dừng dịch vụ.
+
+## Code warnings
+Run GIRA: Show Code Warnings after a real scan. Yellow marks complex functions for review; red marks syntax errors under the backend Python runtime. Navigation opens read-only pinned source. Local markers are hidden when edited content differs. See docs/CODE_WARNINGS_GUIDE.md for configuration and acceptance checks.

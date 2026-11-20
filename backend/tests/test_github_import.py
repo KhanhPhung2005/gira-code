@@ -79,6 +79,10 @@ def test_remote_scan(tmp_path,monkeypatch,with_pilot):
         assert source.status_code == 200, source.text
         assert source.json()["content"] == "def hello():\n    return 1\n"
         assert source.json()["scan_id"] == accepted.json()["scan_id"]
+        findings = client.get(route+"/findings", headers=headers, params={"path": "sample.py"})
+        assert findings.status_code == 200, findings.text
+        assert findings.json()["scan_id"] == accepted.json()["scan_id"]
+        assert findings.json()["items"] == []
         pilot = client.get(route+"/pilot-scores", headers=headers)
         assert pilot.status_code == (200 if with_pilot else 404), pilot.text
         if with_pilot:

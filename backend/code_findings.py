@@ -1,4 +1,4 @@
-"""Static Python findings from source pinned to a completed Git scan."""
+"""Snapshot-only findings. Static review hints are separate from file ML scores."""
 import ast
 import platform
 
@@ -6,7 +6,7 @@ import platform
 def code_findings(content, functions, complexity_threshold=15, filename='<snapshot>'):
     lines = content.splitlines() or ['']
     try:
-        # Validate syntax; never execute code from the scanned repository.
+        # Compile validates syntax (including return outside a function); never execute.
         compile(content, filename, 'exec', dont_inherit=True)
     except SyntaxError as exc:
         line = min(max(exc.lineno or 1, 1), len(lines))
@@ -15,6 +15,8 @@ def code_findings(content, functions, complexity_threshold=15, filename='<snapsh
                      source='gira-python-syntax', confirmed_syntax_error=True)]
     tree = ast.parse(content, filename=filename)
     items = []
+    # Only an unconditional terminator in the SAME statement block is used.
+    # Do not infer that code after an if/try/loop is unreachable.
     for node in ast.walk(tree):
         for _, block in ast.iter_fields(node):
             if not isinstance(block, list) or not block or not all(isinstance(x, ast.stmt) for x in block):
@@ -34,6 +36,7 @@ def code_findings(content, functions, complexity_threshold=15, filename='<snapsh
                         start_line=child.lineno, end_line=child.end_lineno,
                         message=f'{child.name} is nested inside {node.name}. Pytest will not collect it as an independent test; consider moving it to module/class scope.',
                         source='gira-python-test-structure', confirmed_syntax_error=False))
+
     for fn in functions:
         complexity = fn.get('raw_complexity')
         if complexity is not None and complexity >= complexity_threshold:

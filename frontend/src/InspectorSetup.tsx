@@ -70,8 +70,8 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
           </div>
         </section>
 
-        {warnings.some(warning => warning.code === 'DIRTY_WORKING_TREE') && <section className="border-l-4 border-rose-400 bg-[#332b2c] p-4">
-          <h3 className="font-bold text-rose-300 uppercase tracking-wider">⚠ Working tree có thay đổi chưa commit</h3>
+        {warnings.some(warning => warning.code === 'DIRTY_WORKING_TREE') && <section className="border-l-4 border-amber-400 bg-[#2a2415] p-4">
+          <h3 className="font-bold text-amber-300 uppercase tracking-wider">⚠ Working tree có thay đổi chưa commit</h3>
           <p className="mt-2 leading-5 text-slate-200">Scan chỉ phân tích mã tại commit đã chọn. Các thay đổi chưa commit sẽ không nằm trong kết quả.</p>
         </section>}
       </div>
@@ -93,7 +93,7 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
         </section>
         <section className={card}>
           <button className="w-full bg-[#087dcc] px-4 py-3 font-bold uppercase tracking-wider text-white disabled:opacity-50"
-            disabled={scanning || !workspace || !revision.trim()} onClick={onScan}><span className="inline-flex items-center gap-2"><Play className="h-4 w-4" />{scanning ? 'Đang quét…' : 'Scan repository'}</span></button>
+            disabled={scanning || !revision.trim()} onClick={onScan}><span className="inline-flex items-center gap-2"><Play className="h-4 w-4" />{scanning ? 'Đang quét…' : 'Scan repository'}</span></button>
           <p className="mt-2 text-[11px] leading-4 text-slate-400">BE quét Git blob ở commit đã chọn; không chạy mã của repository.</p>
         </section>
         <section className={card}>
@@ -108,7 +108,7 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
     <section className={card}>
       <div className="mb-3 flex items-center justify-between"><h2 className={heading}>◈ 4. Diagnostic resilience & warnings</h2><span className="text-[10px] text-slate-500">{warnings.length} cảnh báo</span></div>
       {warnings.length ? <div className="grid gap-2 lg:grid-cols-2">{warnings.map((warning, index) => <div key={`${warning.code}:${warning.file_path}:${index}`} className="border border-[#353037] bg-[#211c20] p-3">
-        <p className="flex items-center gap-2 font-mono text-rose-300"><AlertTriangle className="h-3 w-3" />{warning.code ?? 'WARNING'}</p>
+        <p className="flex items-center gap-2 font-mono text-amber-300"><AlertTriangle className="h-3 w-3" />{warning.code ?? 'WARNING'}</p>
         <p className="mt-1 text-slate-200">{warning.file_path ? `${warning.file_path}: ` : ''}{warning.message}</p>
         {warning.next_action && <p className="mt-2 text-slate-400">{warning.next_action}</p>}
       </div>)}</div> : <div className="flex items-center gap-2 text-slate-400"><CheckCircle2 className="h-4 w-4 text-emerald-500" />Chưa có cảnh báo từ BE hoặc kết quả quét.</div>}
