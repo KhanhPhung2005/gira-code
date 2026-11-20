@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, FileCode2, RefreshCw, ShieldAlert, TrendingUp, XCircle } from 'lucide-react';
 import { InspectorSetup, type RepositoryState } from './InspectorSetup';
 import { CodeWarningsView, type FindingItem } from './components/CodeWarningsView';
+import { ScanHistoryView, type ScanHistoryRecord } from './components/ScanHistoryView';
 
-type TabKey = 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'warnings';
+type TabKey = 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'warnings' | 'history';
 
 type FileRow = {
   path: string; added_lines: number | null; deleted_lines: number | null;
@@ -60,6 +61,14 @@ export function ConnectedApp() {
   const [loadingFindings, setLoadingFindings] = useState(false);
   const [findingsError, setFindingsError] = useState('');
   const [complexityThreshold, setComplexityThreshold] = useState(15);
+  const [scanHistory, setScanHistory] = useState<ScanHistoryRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('gira_scan_history');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const selectedPathRef = useRef('');
   const scanIdRef = useRef('');
 
@@ -68,7 +77,7 @@ export function ConnectedApp() {
       const message = event.data;
       if (!message || typeof message.command !== 'string') { return; }
       if (message.command === 'workspace') { setWorkspace(message.path); }
-      if (message.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'warnings'].includes(message.tab)) {
+      if (message.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'warnings', 'history'].includes(message.tab)) {
         setTab(message.tab as TabKey);
       }
       if (message.command === 'repository') {
@@ -86,6 +95,41 @@ export function ConnectedApp() {
         selectedPathRef.current = ''; setSelectedPath(''); setSource(''); setSourceError('');
         setFindingsByFile({}); setFindingsError('');
         if (message.result.workspace_path) { setWorkspace(message.result.workspace_path); }
+
+        try {
+          const filesArr = message.result.files ?? [];
+          const funcsArr = message.result.functions ?? [];
+          const rFiles = filesArr.filter(f => (f.risk_score != null && (f.risk_score as any) >= 0.5) || (f.churn != null && f.churn >= 50));
+          const rFuncs = funcsArr.filter(fn => (fn.raw_complexity != null && fn.raw_complexity > 10) || (fn.priority_percentile != null && fn.priority_percentile >= 0.7));
+          const totAdded = filesArr.reduce((acc, f) => acc + (f.added_lines ?? 0), 0);
+          const totDeleted = filesArr.reduce((acc, f) => acc + (f.deleted_lines ?? 0), 0);
+          const totChurn = filesArr.reduce((acc, f) => acc + (f.churn ?? 0), 0);
+
+          const newRecord: ScanHistoryRecord = {
+            id: message.result.scan_id || String(Date.now()),
+            timestamp: new Date().toLocaleString(),
+            repositoryName: (message.result as any).repository_name || (githubUrl.trim() ? githubUrl.split('/').pop() || 'github-repo' : (workspace ? workspace.split(/[\\/]/).pop() || 'repo' : 'gira-repo')),
+            repositoryPath: githubUrl.trim() ? githubUrl.trim() : (message.result.workspace_path || workspace || 'local'),
+            revision: revision.trim() || 'HEAD',
+            fullCommitHash: message.result.full_commit_hash || 'unknown',
+            isRemoteGithub: !!githubUrl.trim(),
+            totalFiles: filesArr.length,
+            riskyFilesCount: rFiles.length,
+            riskyFunctionsCount: rFuncs.length,
+            totalChurn: totChurn,
+            addedLines: totAdded,
+            deletedLines: totDeleted,
+            result: message.result
+          };
+
+          setScanHistory(prev => {
+            const next = [newRecord, ...prev.filter(p => p.id !== newRecord.id)].slice(0, 20);
+            localStorage.setItem('gira_scan_history', JSON.stringify(next));
+            return next;
+          });
+        } catch (e) {
+          console.error('Failed to save scan history:', e);
+        }
       }
       if (message.command === 'source' && message.scanId === scanIdRef.current && message.path === selectedPathRef.current) { setSource(message.content); setSourceError(''); }
       if (message.command === 'sourceError' && message.scanId === scanIdRef.current && message.path === selectedPathRef.current) { setSourceError(message.message); setSource(''); }
@@ -170,6 +214,33 @@ export function ConnectedApp() {
     return false;
   });
 
+  const handleLoadHistoryScan = (record: ScanHistoryRecord) => {
+    setResult(record.result as any);
+    scanIdRef.current = record.result.scan_id;
+    if ((record.result as any).workspace_path) setWorkspace((record.result as any).workspace_path);
+    setRevision(record.revision);
+    if (record.isRemoteGithub) setGithubUrl(record.repositoryPath);
+    setTab('report');
+  };
+
+  const handleInspectHistoryScan = (record: ScanHistoryRecord) => {
+    handleLoadHistoryScan(record);
+    setTab('warnings');
+  };
+
+  const handleDeleteHistoryRecord = (id: string) => {
+    setScanHistory(prev => {
+      const next = prev.filter(r => r.id !== id);
+      localStorage.setItem('gira_scan_history', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleClearHistory = () => {
+    setScanHistory([]);
+    localStorage.removeItem('gira_scan_history');
+  };
+
   const nav = [
     ['setup', '1. Setup & Scan', repository?.status === 'ready' ? 'READY' : 'CONFIG'],
     ['progress', '2. Scan Progress', scanning ? 'RUNNING' : result ? 'DONE' : '—'],
@@ -177,6 +248,7 @@ export function ConnectedApp() {
     ['inspection', '4. Code & Inspection', result ? `${functions.length} FUNCS` : '—'],
     ['diagnostics', '5. Diagnostics & Warnings', `${(result?.warnings.length ?? repository?.warnings?.length ?? 0)} ISSUES`],
     ['warnings', '6. Code Warnings', result ? (totalFindingsCount > 0 ? `${totalFindingsCount} HINTS` : 'ACTIVE') : '—'],
+    ['history', '7. Scan History', scanHistory.length > 0 ? `${scanHistory.length} SCANS` : 'EMPTY'],
   ] as const;
 
   return <div className="inspector-shell min-h-screen bg-[#0b0c0e] text-slate-200 text-xs">
@@ -360,6 +432,16 @@ export function ConnectedApp() {
             Scan repository before viewing code warnings. Open <strong>1. Setup &amp; Scan</strong> to begin.
           </section>
         ))}
+        {tab === 'history' && (
+          <ScanHistoryView
+            history={scanHistory}
+            onLoadScan={handleLoadHistoryScan}
+            onInspectScan={handleInspectHistoryScan}
+            onDeleteRecord={handleDeleteHistoryRecord}
+            onClearHistory={handleClearHistory}
+            onNewScan={() => setTab('setup')}
+          />
+        )}
       </main>
     </div>
     </div>

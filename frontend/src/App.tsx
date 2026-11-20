@@ -12,8 +12,10 @@ import {
   WifiOff,
   GitBranch,
   RefreshCw,
-  Info
+  Info,
+  Clock
 } from 'lucide-react';
+import { ScanHistoryView, type ScanHistoryRecord } from './components/ScanHistoryView';
 import { ExtensionIntroView } from './components/ExtensionIntroView';
 import { SetupScanView } from './components/SetupScanView';
 import { ScanProgressView } from './components/ScanProgressView';
@@ -31,7 +33,7 @@ import {
   setSessionToken
 } from './services/api';
 
-type TabType = 'intro' | 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'warnings';
+type TabType = 'intro' | 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'warnings' | 'history';
 
 const MOCK_FINDINGS: Record<string, FindingItem[]> = {
   'backend/services/payment_orchestrator.py': [
@@ -131,6 +133,46 @@ export const App: React.FC = () => {
   const [complexityThreshold, setComplexityThreshold] = useState<number>(10);
   const [findingsByFile, setFindingsByFile] = useState<Record<string, FindingItem[]>>(MOCK_FINDINGS);
   const [sourcePath, setSourcePath] = useState<string>('backend/services/payment_orchestrator.py');
+  const [scanHistory, setScanHistory] = useState<ScanHistoryRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('gira_scan_history');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [
+      {
+        id: 'scan-sample-01',
+        timestamp: 'Nov 20, 2026, 11:20:15 AM',
+        repositoryName: 'gira-code',
+        repositoryPath: 'D:\\CAP1 CHính\\gira-code',
+        revision: 'feature/fe-code-warnings-tab6',
+        fullCommitHash: '8080378e91884b23ef45',
+        isRemoteGithub: false,
+        totalFiles: 28,
+        riskyFilesCount: 6,
+        riskyFunctionsCount: 9,
+        totalChurn: 1845,
+        addedLines: 1240,
+        deletedLines: 605,
+        result: FIGMA_MOCK_RESULT
+      },
+      {
+        id: 'scan-sample-02',
+        timestamp: 'Nov 19, 2026, 04:45:00 PM',
+        repositoryName: 'jinja',
+        repositoryPath: 'https://github.com/pallets/jinja',
+        revision: 'main',
+        fullCommitHash: 'e79f2010c2847d018ef2',
+        isRemoteGithub: true,
+        totalFiles: 42,
+        riskyFilesCount: 8,
+        riskyFunctionsCount: 14,
+        totalChurn: 4210,
+        addedLines: 2980,
+        deletedLines: 1230,
+        result: FIGMA_MOCK_RESULT
+      }
+    ];
+  });
 
   // Poll backend health on startup
   useEffect(() => {
@@ -355,6 +397,24 @@ export const App: React.FC = () => {
                     {totalFindings} HINTS
                   </span>
                 </button>
+
+                {/* 7. Scan History */}
+                <button
+                  onClick={() => setActiveTab('history')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all ${
+                    activeTab === 'history' 
+                      ? 'bg-sky-600/20 text-sky-300 border border-sky-500/30 font-bold' 
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Clock className="w-4 h-4 text-sky-400" />
+                    <span>7. Scan History</span>
+                  </div>
+                  <span className="text-[9px] font-mono text-sky-400 bg-sky-950/60 px-1 rounded">
+                    {scanHistory.length} SCANS
+                  </span>
+                </button>
               </nav>
             </div>
 
@@ -408,6 +468,7 @@ export const App: React.FC = () => {
           <button onClick={() => setActiveTab('report')} className={`px-2.5 py-1 rounded ${activeTab === 'report' ? 'bg-sky-600 text-white' : 'text-slate-400'}`}>3. Report</button>
           <button onClick={() => setActiveTab('inspection')} className={`px-2.5 py-1 rounded ${activeTab === 'inspection' ? 'bg-sky-600 text-white' : 'text-slate-400'}`}>4. Inspect</button>
           <button onClick={() => setActiveTab('diagnostics')} className={`px-2.5 py-1 rounded ${activeTab === 'diagnostics' ? 'bg-sky-600 text-white' : 'text-slate-400'}`}>5. Logs</button>
+          <button onClick={() => setActiveTab('history')} className={`px-2.5 py-1 rounded ${activeTab === 'history' ? 'bg-sky-600 text-white' : 'text-slate-400'}`}>7. History</button>
           <button onClick={() => setActiveTab('intro')} className={`px-2.5 py-1 rounded ${activeTab === 'intro' ? 'bg-sky-600 text-white' : 'text-slate-400'}`}>0. Intro</button>
         </div>
 
@@ -488,6 +549,32 @@ export const App: React.FC = () => {
           {activeTab === 'diagnostics' && (
             <DiagnosticsView
               onRescan={() => setActiveTab('setup')}
+            />
+          )}
+
+          {activeTab === 'history' && (
+            <ScanHistoryView
+              history={scanHistory}
+              onLoadScan={record => {
+                setScanResult(record.result);
+                setActiveTab('report');
+              }}
+              onInspectScan={record => {
+                setScanResult(record.result);
+                setActiveTab('warnings');
+              }}
+              onDeleteRecord={id => {
+                setScanHistory(prev => {
+                  const next = prev.filter(r => r.id !== id);
+                  localStorage.setItem('gira_scan_history', JSON.stringify(next));
+                  return next;
+                });
+              }}
+              onClearHistory={() => {
+                setScanHistory([]);
+                localStorage.removeItem('gira_scan_history');
+              }}
+              onNewScan={() => setActiveTab('setup')}
             />
           )}
         </main>
