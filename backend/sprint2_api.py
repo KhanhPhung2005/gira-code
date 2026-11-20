@@ -241,6 +241,23 @@ def create_app(repository: Path, token: str, database: Path | None = None,
         return dict(scan_id=scan_id, full_commit_hash=report['full_commit_hash'],
                     path=path, blob_id=file['blob_id'], content=content)
 
+    @app.get('/api/v1/scans/{scan_id}/findings')
+    def findings(scan_id: str, path: str = Query(min_length=1, max_length=4096),
+                 complexity_threshold: int = Query(default=15, ge=1, le=1000)):
+        from backend.code_findings import code_findings
+        payload = source(scan_id, path)
+        if not isinstance(payload, dict):
+            return payload
+        row = store.get(scan_id, repository_id)
+        file = next(item for item in row['result']['files'] if item['path'] == path)
+        try:
+            items = code_findings(payload['content'], file['functions'], complexity_threshold, path)
+        except (RecursionError, ValueError, MemoryError):
+            return fail('FINDINGS_UNAVAILABLE', 'Source exceeds static analysis limits.', 409)
+        return dict(findings_schema_version='code-findings-v1', scan_id=scan_id,
+                    full_commit_hash=payload['full_commit_hash'], path=path,
+                    complexity_threshold=complexity_threshold, items=items)
+
     if pilot_scorer is not None:
         @app.get('/api/v1/scans/{scan_id}/pilot-scores')
         def pilot_scores(scan_id: str):
