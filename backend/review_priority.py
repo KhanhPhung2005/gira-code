@@ -1,4 +1,4 @@
-"""Experimental review priority: flag the top 20% of files *within one scan* (CK-015/016).
+"""Review priority: flag the top 20% of files *within one scan* (CK-015/016).
 
 Evidence (outputs/ml_pilot/gira_risk_score_v2_2026-11-13 and _v3_2026-11-13):
 - Calibrated probabilities FAILED the holdout gates (v2: ECE 0.20, flag rate 43%;
@@ -7,16 +7,25 @@ Evidence (outputs/ml_pilot/gira_risk_score_v2_2026-11-13 and _v3_2026-11-13):
   For one repository the frozen v3 Logistic Regression orders files exactly by
   z_churn = (log1p(churn) - repo mean) / repo std, because repo-level terms are constant.
 
+Holdout v6 (2026-11-18, 1,499 files, 87 positives, 10 repos with positives): the same churn rule found
+58.6% of the files later fixed when flagging 20%, against 20.3% expected from random review
+(difference +0.383, repo bootstrap 95% CI [+0.280, +0.544]; exact hypergeometric P = 7.6e-17).
+That comparison was made after scoring and was not preregistered
+(outputs/ml_pilot/gira_holdout_v6_2026-11-17/reports/churn_vs_random_v6_posthoc.json), so the status
+says "evaluated", not "validated". The learned rankers rank_v6/rank_v6_szz are not used (verdict FAIL_KEEP_CHURN).
+
 So this module is deterministic, needs no pickle/scikit-learn, and never sets risk_score.
 """
 import math
 
 POLICY = "within_repo_top20_log_churn_v3"
-STATUS = "experimental_ranking"
+STATUS = "evaluated_ranking_holdout_v6"
 BUDGET = 0.20
 MODEL_REFERENCE = "gira_risk_v3_frozen.joblib sha256 6ada2a61d906 (ranking term only)"
-EVIDENCE = {"v2_holdout_recall_at_20pct": 0.583, "v3_holdout_recall_at_20pct": 0.333, "random_recall": 0.20,
-            "probability_gates": "failed"}
+EVIDENCE = {"v2_holdout_recall_at_20pct": 0.583, "v3_holdout_recall_at_20pct": 0.333,
+            "v6_holdout_recall_at_20pct": 0.586, "v6_random_expected_recall": 0.203,
+            "v6_difference_ci95": [0.280, 0.544], "v6_comparison_preregistered": False,
+            "random_recall": 0.20, "probability_gates": "failed"}
 
 
 class ReviewPriorityError(ValueError):

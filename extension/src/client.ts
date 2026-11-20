@@ -270,7 +270,7 @@ export async function fetchPilotScores(options: ClientOptions, scanId: string, p
 }
 
 
-/** Experimental within-scan review priority (top 20% by within-repo churn). Never a probability or risk_score. */
+/** Within-scan review priority (top 20% by within-repo churn, evaluated on holdout v6). Never a probability or risk_score. */
 export interface PriorityEvidence { name: 'churn' | 'touching_commits' | 'contributor_count' | 'recency_days';
   value: number | null; share_exceeded: number | null; missing_reason: string | null }
 export interface PriorityWarning { code: string; reason: string }
@@ -310,7 +310,7 @@ export async function fetchReviewPriority(options: ClientOptions, scanId: string
     });
     if (!response.ok) { return undefined; }
     const value: unknown = await response.json();
-    requireValid(object(value) && value.scan_id === scanId && value.status === 'experimental_ranking' &&
+    requireValid(object(value) && value.scan_id === scanId && value.status === 'evaluated_ranking_holdout_v6' &&
       value.policy === 'within_repo_top20_log_churn_v3' && value.official_risk_score_enabled === false &&
       value.probability_available === false && Array.isArray(value.files) && typeof value.flagged === 'number');
     const allowed = new Set(paths);

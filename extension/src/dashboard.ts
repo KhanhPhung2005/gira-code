@@ -11,6 +11,7 @@ export class DashboardPanel {
   private readonly panel: vscode.WebviewPanel;
   private lastResult: unknown;
   private scannedRoot: vscode.Uri | undefined;
+  private riskScores: Map<string, number> | undefined;
   private sourceAccess: { endpoint: string; token: string; scanId: string; hash: string; paths: Set<string> } | undefined;
 
   static show(extensionUri: vscode.Uri): DashboardPanel {
@@ -96,6 +97,9 @@ export class DashboardPanel {
           const access = this.sourceAccess;
           if (!access) { return; }
           const result = await fetchProbability(access);
+          // FR-07: only a pilot-enabled backend gives official risk scores; they flow into the CSV export.
+          this.riskScores = result.ok && result.value.official_risk_score_enabled && access.scanId === this.sourceAccess?.scanId
+            ? new Map(result.value.files.map(file => [file.path, file.risk_score as number])) : undefined;
           this.post(result.ok ? { command: 'defectProbability', scanId: access.scanId, probability: result.value }
             : { command: 'defectProbabilityError', scanId: access.scanId, code: result.error.code, message: result.error.message,
                 details: result.error.details ?? {} });
@@ -146,7 +150,9 @@ export class DashboardPanel {
     });
     if (!target) { this.post({ command: 'exportCancelled' }); return; }
     try {
-      const content = buildCsv(result);
+      const risk = this.riskScores;
+      const content = buildCsv(risk ? { ...result, files: result.files.map(file =>
+        ({ ...file, risk_score: risk.get(file.path) ?? null })) } : result);
       await vscode.workspace.fs.writeFile(target, Buffer.from(content, 'utf8'));
       const rows = content.split('\r\n').length - 2;
       this.post({ command: 'exportDone', path: target.fsPath, rows });
@@ -161,6 +167,7 @@ export class DashboardPanel {
   result(result: unknown, root: vscode.Uri | undefined, access?: { endpoint: string; token: string }): void {
     this.scannedRoot = root;
     this.lastResult = result;
+    this.riskScores = undefined;
     const report = result as { scan_id: string; full_commit_hash: string; files: Array<{ path: string }> };
     this.sourceAccess = access && report?.scan_id && report?.full_commit_hash && Array.isArray(report.files)
       ? { ...access, scanId: report.scan_id, hash: report.full_commit_hash, paths: new Set(report.files.map(file => file.path)) }

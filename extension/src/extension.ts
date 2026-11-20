@@ -14,7 +14,7 @@ export function activate(context: vscode.ExtensionContext): void {
   let active: AbortController | undefined;
   let panel: vscode.WebviewPanel | undefined;
   let previous: { result: ScanResult; name: string; stub: boolean } | undefined;
-  // Sidebar ML line: 'ranking' = experimental within-repo review priority, 'pilot' = unvalidated pilot model.
+  // Sidebar ML line: 'ranking' = within-repo review priority (evaluated on holdout v6), 'pilot' = unvalidated pilot model.
   let mlState: 'off' | 'pilot' | 'ranking' = 'off';
   const statusBar = typeof vscode.window.createStatusBarItem === 'function' ? new GiraStatusBar(context.secrets) : undefined;
   if (statusBar) { context.subscriptions.push(statusBar); }

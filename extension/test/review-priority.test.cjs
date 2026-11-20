@@ -13,7 +13,7 @@ function serve(body, status = 200) {
   });
 }
 const valid = {
-  scan_id: 'scan-1', status: 'experimental_ranking', policy: 'within_repo_top20_log_churn_v3',
+  scan_id: 'scan-1', status: 'evaluated_ranking_holdout_v6', policy: 'within_repo_top20_log_churn_v3',
   official_risk_score_enabled: false, probability_available: false, flagged: 1, total: 2,
   files: [{ path: 'b.py', rank: 1, priority: 'top' }, { path: 'a.py', rank: 2, priority: 'normal' }],
 };

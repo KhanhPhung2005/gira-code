@@ -1,4 +1,4 @@
-"""Experimental within-scan review priority (CK-015/016)."""
+"""Within-scan review priority, evaluated on holdout v6 (CK-015/016)."""
 import math
 
 import pytest
@@ -84,7 +84,7 @@ def test_actual_app_review_priority_route(tmp_path, monkeypatch):
         response = client.get(url + "/review-priority")
         assert response.status_code == 200, response.text
         data = response.json()
-        assert data["status"] == "experimental_ranking" and data["policy"] == "within_repo_top20_log_churn_v3"
+        assert data["status"] == "evaluated_ranking_holdout_v6" and data["policy"] == "within_repo_top20_log_churn_v3"
         assert data["total"] == len(before["files"]) and data["flagged"] == math.ceil(0.2 * data["total"])
         assert {r["path"] for r in data["files"]} == {f["path"] for f in before["files"]}
         assert all(f["risk_score"] is None for f in client.get(url + "/result").json()["files"])

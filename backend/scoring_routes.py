@@ -22,7 +22,7 @@ def register_scoring_routes(app, store, repository_id, pilot_scorer, limits=None
 
     @app.get("/api/v1/scans/{scan_id}/review-priority")
     def priority(scan_id: str):
-        """Experimental within-scan review priority (top 20%); never a probability or risk_score."""
+        """Within-scan review priority (top 20%, evaluated on holdout v6); never a probability or risk_score."""
         row = store.get(scan_id, repository_id)
         if row is None:
             return error("SCAN_NOT_FOUND", "Scan does not exist.", 404)

@@ -47,6 +47,10 @@ Khi chọn **GitHub URL**, backend tải lịch sử đầy đủ của repo pub
   ```
   Kết quả cần là `"verdict": "REPRODUCED"` trong `reports\repro_v5.json`.
 - Để bật `risk_score` chính thức còn cần pilot với ít nhất 3 repo thật của nhóm (giao thức v4 §6).
+- **Cập nhật 19/11/2026 (FR-07):** giao thức pilot và công cụ ở `D:\CAPSTONE\outputs\ml_pilot\gira_risk_score_pilot_2026-11-19\` (đọc `HUONG_DAN_PILOT_RISK_SCORE.md`). Endpoint `defect-probability` nay luôn trả `risk_score` cho từng file:
+  - Không có manifest PASS: `risk_score = null`, `risk_score_reason = "PILOT_NOT_PASSED"`.
+  - File test, docs, script nằm trong `unscored_files` với lý do `OUT_OF_SCOPE`.
+  - Khi chạy backend với `--risk-score-enablement <risk_score_enablement.json>` hợp lệ: `risk_score` = xác suất v5, `official_risk_score_enabled = true`, kèm metadata (model, sha256 tham số, sha256 manifest, số repo pilot). Manifest sai thì backend không khởi động.
 
 ## 4. API mới (cần session token như các route khác)
 

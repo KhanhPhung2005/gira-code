@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from backend.bugfix_labels import (LABELS, SHA, GitHubPermissionChecker, LabelError, candidates, defect_probability,
                                    github_slug, load_params, public_candidate)
 from backend.extraction import ExtractionError, GitReader
+from backend.risk_scoring import attach
 from backend.sprint2_contracts import EXTRACTOR_VERSION
 
 logger = logging.getLogger(__name__)
@@ -21,7 +22,8 @@ class LabelBody(BaseModel):
     label: str | None
 
 
-def register_label_routes(app, store, repository, repository_id, config, checker=None, probability_mode="on"):
+def register_label_routes(app, store, repository, repository_id, config, checker=None, probability_mode="on",
+                          risk_enablement=None):
     if probability_mode not in PROBABILITY_MODES:
         raise ValueError(f"probability_mode must be one of {PROBABILITY_MODES}")
     checker = checker or GitHubPermissionChecker()
@@ -71,7 +73,8 @@ def register_label_routes(app, store, repository, repository_id, config, checker
     def labeling_info():
         name = slug()
         return {"github_repository": name, "labeling_supported": name is not None,
-                "required_permission": "push", "probability_mode": probability_mode}
+                "required_permission": "push", "probability_mode": probability_mode,
+                "official_risk_score_enabled": risk_enablement is not None}
 
     @app.post("/api/v1/repository/labeling/verify")
     def verify(request: Request):
@@ -117,7 +120,10 @@ def register_label_routes(app, store, repository, repository_id, config, checker
             result = defect_probability(reader(), report, labels, params)  # raises LABELS_INSUFFICIENT first
             if probability_mode != "on":
                 raise LabelError("PROBABILITY_DISABLED", "Defect probability is turned off for this service.", 409)
+            try:
+                result = attach(result, [f["path"] for f in report["files"]], risk_enablement)
+            except ValueError:
+                raise LabelError("SCORE_INVALID", "The model produced a non-finite or out-of-range score.", 500) from None
             return {"scan_id": scan_id, "full_commit_hash": report["full_commit_hash"],
-                    "status": "validated_holdout_v5", "validation": VALIDATION,
-                    "official_risk_score_enabled": False, **result}
+                    "status": "validated_holdout_v5", "validation": VALIDATION, **result}
         return guarded(run)
