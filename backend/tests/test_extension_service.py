@@ -94,7 +94,7 @@ def test_typescript_client_real_backend(repo):
         assert first['files'][0]['risk_score'] is None
         second = successful()
         assert second['result']['scan_id'] == first['scan_id']
-        assert any('kết quả đã có' in message for message in second['events'])
+        assert any('existing result' in message for message in second['events'])  # the UI is English-only
         (folder / 'actual.py').write_text('changed = True\n')
         dirty = successful()['result']
         assert dirty['scan_id'] != first['scan_id']

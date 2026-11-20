@@ -5,6 +5,8 @@ const path = require('node:path');
 
 const messages = [];
 const commands = [];
+const opened = [];
+const notices = [];
 let receive;
 const webview = {
   html: '',
@@ -21,13 +23,14 @@ const vscode = {
   Range: class { constructor(line) { this.line = line; } },
   workspace: {
     workspaceFolders: [{ uri: { fsPath: 'D:\\work\\repo' } }],
-    openTextDocument: async uri => uri,
+    openTextDocument: async uri => { opened.push(uri.fsPath); return uri; },
   },
   commands: { executeCommand: async (...args) => { commands.push(args); } },
   window: {
     activeTextEditor: undefined,
     createWebviewPanel: () => ({ webview, reveal() {}, onDidDispose() {} }),
-    showTextDocument: async () => {},
+    showTextDocument: async (_document, options) => { opened.push(options.selection.line); },
+    showInformationMessage: message => { notices.push(message); },
     showWarningMessage: () => {},
   },
 };
@@ -77,15 +80,21 @@ test('inspection requests only scanned paths and validates pinned source identit
 });
 
 }
-test('dashboard opens allowed GitHub files through pinned-source warnings command',async()=>{
+test('dashboard keeps local Open separate from pinned Code Warnings',async()=>{
   const panel=DashboardPanel.show({fsPath:path.resolve(__dirname,'..')});
-  panel.result({scan_id:'remote',files:[{path:'sample.py'}]},undefined,
-    {endpoint:'http://127.0.0.1:8765/github/'+'c'.repeat(32),token:'secret'});
+  panel.result({scan_id:'local',files:[{path:'sample.py'}]}, {fsPath:'D:\\work\\repo'});
   await receive({command:'openFile',path:'sample.py',line:7});
-  assert.deepEqual(commands.at(-1),['gira.openReviewedSource','sample.py',7]);
+  assert.equal(opened.at(-2),path.join('D:\\work\\repo','sample.py'));
+  assert.equal(opened.at(-1),6);
   const count=commands.length;
   await receive({command:'openFile',path:'../secret.py',line:1});
   assert.equal(commands.length,count);
+  assert.equal(opened.length,2);
   await receive({command:'codeWarnings'});
   assert.deepEqual(commands.at(-1),['gira.showCodeWarnings']);
+  panel.result({scan_id:'remote',files:[{path:'sample.py'}]},undefined,
+    {endpoint:'http://127.0.0.1:8765/github/'+'c'.repeat(32),token:'secret'});
+  await receive({command:'openFile',path:'sample.py',line:7});
+  assert.equal(opened.length,2);
+  assert.match(notices.at(-1),/Code Warnings/);
 });

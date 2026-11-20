@@ -8,33 +8,33 @@ export class ServiceError extends Error {
 export function explainError(error: unknown): string {
   const code = error instanceof ServiceError ? error.code : 'CONNECTION_FAILED';
   const messages: Record<string, string> = {
-    GITHUB_IMPORT_UNAVAILABLE: 'Backend đang chạy chưa cung cấp API nhập GitHub. Khởi động lại backend.sprint2_api từ thư mục gira-code đã cập nhật.',
-    GITHUB_URL_INVALID: 'Nhập URL https://github.com/owner/repo.',
-    GITHUB_IMPORT_FAILED: 'Không tải được repo public từ GitHub. Kiểm tra URL, mạng và Git trên máy backend.',
-    RESCAN_REQUIRED: 'Báo cáo dùng phiên bản cũ. Hãy chạy Scan mới.',
-    INVALID_CURSOR: 'Trang function không còn hợp lệ. Hãy chạy Scan để tải lại báo cáo.',
-    TOKEN_INVALID: 'Token không hợp lệ. Chạy GIRA: Set Session Token rồi nhập token của backend.',
-    WORKSPACE_NOT_GIT: 'Thư mục backend đang phục vụ không phải Git repository.',
-    REPOSITORY_MISMATCH: 'Workspace không khớp repository của backend. Mở đúng Git root hoặc khởi động backend với --repository đúng thư mục.',
-    REVISION_INVALID: 'Revision không tồn tại hoặc repository chưa có commit. Kiểm tra gira.revision.',
-    VALIDATION_ERROR: 'Yêu cầu không hợp lệ. Kiểm tra revision và phiên bản backend.',
-    WORKER_FAILED: 'Backend trích xuất thất bại. Kiểm tra log backend rồi quét lại.',
-    SCAN_NOT_FOUND: 'Lượt quét không còn tồn tại; backend có thể đã khởi động lại. Hãy quét lại.',
-    RESULT_NOT_READY: 'Kết quả chưa sẵn sàng. Hãy thử quét lại.',
-    REQUEST_TIMEOUT: 'Backend phản hồi quá chậm. Kiểm tra dịch vụ rồi thử lại.',
-    SCAN_TIMEOUT: 'Đã hết thời gian chờ kết quả. Backend có thể vẫn đang quét.',
-    CANCELLED: 'Đã dừng chờ kết quả. Backend có thể vẫn đang quét.',
-    INVALID_RESPONSE: 'Phản hồi backend không đúng contract GIRA. Kiểm tra phiên bản dịch vụ.',
-    INVALID_CONFIG: 'Cấu hình không hợp lệ. Backend phải dùng http://127.0.0.1:<port> và thời gian chờ phải lớn hơn 0.',
-    CONNECTION_FAILED: 'Không kết nối được backend. Kiểm tra dịch vụ local đã chạy và cổng kết nối.',
-    SCAN_BUSY: 'Đã có lượt quét đang chạy cho repository này. Chờ hoàn tất rồi thử lại.',
-    SCAN_INTERRUPTED: 'Dịch vụ đã dừng trước khi quét xong. Hãy bắt đầu lượt quét mới.',
-    HISTORY_LIMIT: 'Lịch sử vượt giới hạn cấu hình. Kiểm tra max_commits trong cấu hình backend.',
-    SOURCE_LIMIT: 'Tổng dung lượng source vượt giới hạn cấu hình.',
-    FILE_LIMIT: 'Số file Python vượt giới hạn cấu hình.',
-    GIT_READ_FAILED: 'Không đọc được Git object/lịch sử. Kiểm tra repository có đầy đủ dữ liệu.',
+    GITHUB_IMPORT_UNAVAILABLE: 'The running backend has no GitHub import API. Restart backend.sprint2_api from the updated gira-code folder.',
+    GITHUB_URL_INVALID: 'Enter a URL like https://github.com/owner/repo.',
+    GITHUB_IMPORT_FAILED: 'Could not download the public repository from GitHub. Check the URL, the network and Git on the backend machine.',
+    RESCAN_REQUIRED: 'This report uses an older version. Run a new scan.',
+    INVALID_CURSOR: 'The function page is no longer valid. Run a scan to reload the report.',
+    TOKEN_INVALID: 'Invalid token. Run "GIRA: Set Session Token" and enter the backend token.',
+    WORKSPACE_NOT_GIT: 'The folder served by the backend is not a Git repository.',
+    REPOSITORY_MISMATCH: 'The workspace does not match the backend repository. Open the Git root, or start the backend with --repository pointing at this folder.',
+    REVISION_INVALID: 'The revision does not exist or the repository has no commits. Check gira.revision.',
+    VALIDATION_ERROR: 'Invalid request. Check the revision and the backend version.',
+    WORKER_FAILED: 'Backend extraction failed. Check the backend log and scan again.',
+    SCAN_NOT_FOUND: 'The scan no longer exists; the backend may have restarted. Scan again.',
+    RESULT_NOT_READY: 'The result is not ready yet. Try scanning again.',
+    REQUEST_TIMEOUT: 'The backend responded too slowly. Check the service and try again.',
+    SCAN_TIMEOUT: 'Timed out waiting for the result. The backend may still be scanning.',
+    CANCELLED: 'Stopped waiting for the result. The backend may still be scanning.',
+    INVALID_RESPONSE: 'The backend response does not match the GIRA contract. Check the service version.',
+    INVALID_CONFIG: 'Invalid configuration. The backend must use http://127.0.0.1:<port> and timeouts must be greater than 0.',
+    CONNECTION_FAILED: 'Cannot connect to the backend. Check that the local service is running and the port is correct.',
+    SCAN_BUSY: 'A scan is already running for this repository. Wait for it to finish and try again.',
+    SCAN_INTERRUPTED: 'The service stopped before the scan finished. Start a new scan.',
+    HISTORY_LIMIT: 'History exceeds the configured limit. Check max_commits in the backend configuration.',
+    SOURCE_LIMIT: 'Total source size exceeds the configured limit.',
+    FILE_LIMIT: 'The number of Python files exceeds the configured limit.',
+    GIT_READ_FAILED: 'Could not read Git objects/history. Check that the repository data is complete.',
   };
-  const message = messages[code] ?? 'Backend trả lỗi. Kiểm tra dịch vụ và thử lại.';
+  const message = messages[code] ?? 'The backend returned an error. Check the service and try again.';
   return error instanceof ServiceError && error.context ? message + ' [' + error.context + ']' : message;
 }
 export function normalizeEndpoint(value: string): string {
@@ -79,7 +79,7 @@ export interface ClientOptions {
   apiVersion?: 'v1' | 'v2'; githubUrl?: string; githubSessionId?: string;
 }
 export function parseSprint2Result(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
-  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v3' && value.feature_schema_version === 'file-python-s2-v3' &&
+  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v3' && value.feature_schema_version === 'file-python-s2-v4' &&
     value.scan_id === id && value.repository_id === repositoryId && value.full_commit_hash === hash && typeof value.revision === 'string' && Array.isArray(value.files) &&
     object(value.configuration) && value.configuration.history_scope === 'all' &&
     typeof value.configuration.history_policy === 'string' && typeof value.configuration.function_policy === 'string');
@@ -149,19 +149,19 @@ export async function scanService(options: ClientOptions, workspacePath: string,
   }
   try {
     if (options.githubUrl) {
-      report({ message: 'Đang tải repository GitHub…' });
-      const imported = await request('/api/v1/github/repositories', { url: options.githubUrl }, 100000);
+      report({ message: 'Downloading the GitHub repository…' });
+      const imported = await request('/api/v1/github/repositories', { url: options.githubUrl }, 610000);
       if (!(object(imported) && typeof imported.session_id === 'string' && /^[a-f0-9]{32}$/.test(imported.session_id))) {
         throw new ServiceError('INVALID_RESPONSE', 'POST /api/v1/github/repositories; session_id must contain 32 hexadecimal characters');
       }
       prefix = `/github/${imported.session_id}/api/${version}`;
-      report({ message: 'Đã tải repository GitHub.', githubSessionId: imported.session_id });
+      report({ message: 'GitHub repository downloaded.', githubSessionId: imported.session_id });
     }
-    report({ message: 'Đang kết nối backend…' });
+    report({ message: 'Connecting to the backend…' });
     const health = await request(`${prefix}/health`);
     requireValid(health?.status === 'ready' && health.api_version === version && (health.engine_mode === 'git-python-sprint2' || (version === 'v1' && health.engine_mode === 'git-metrics-prototype')));
     const sprint2 = health.engine_mode === 'git-python-sprint2';
-    report({ message: 'Đang kiểm tra repository…' });
+    report({ message: 'Checking the repository…' });
     const repository = await request(`${prefix}/repository`);
     requireValid(object(repository) && uuid(repository.repository_id) && typeof repository.root_path === 'string');
     warnings(repository.warnings);
@@ -173,19 +173,19 @@ export async function scanService(options: ClientOptions, workspacePath: string,
     if (process.platform === 'win32') { selected = selected.toLowerCase(); bound = bound.toLowerCase(); }
     if (selected !== bound) { throw new ServiceError('REPOSITORY_MISMATCH'); }
     }
-    report({ message: 'Repository hợp lệ. Đang kiểm tra revision và gửi yêu cầu…' });
+    report({ message: 'Repository OK. Checking the revision and sending the request…' });
     const accepted = await request(`${prefix}/scans`, { repository_id: repository.repository_id, revision,
       model_id: 'git-metrics-only', configuration_id: sprint2 ? 'python-sprint2-v2' : 'python-mvp-v1', reuse_completed: true });
     requireValid(object(accepted) && uuid(accepted.scan_id) && sha(accepted.full_commit_hash) &&
       ((accepted.status === 'accepted' && accepted.reused === false) || (accepted.status === 'completed' && accepted.reused === true)));
     // Construct routes locally; never forward the bearer token to response-provided URLs.
     const route = `${prefix}/scans/${accepted.scan_id}`;
-    if (accepted.reused) { report({ message: 'Đang lấy kết quả đã có cho commit này…' }); }
-    else { report({ message: 'Đã nhận yêu cầu quét.' }); }
+    if (accepted.reused) { report({ message: 'Loading the existing result for this commit…' }); }
+    else { report({ message: 'Scan request accepted.' }); }
     while (true) {
       const status = parseStatus(await request(route), accepted.scan_id);
       if (sprint2 && version === 'v1' && status.status === 'completed') {
-        report({ message: 'Trích xuất hoàn tất. Đang tải báo cáo và function…' });
+        report({ message: 'Extraction complete. Loading the report and functions…' });
       } else { report({ message: progressMessage(status), status }); }
       if (status.status === 'completed') { break; }
       if (status.status === 'failed' || status.status === 'timed_out') { throw new ServiceError(status.error?.code ?? 'WORKER_FAILED'); }
@@ -201,7 +201,7 @@ export async function scanService(options: ClientOptions, workspacePath: string,
       const filePaths = new Set(result.files.map(file => file.path));
       let cursor: string | null = null;
       do {
-        report({ message: `Đang tải function: ${items.length}/${result.function_analysis!.total_functions}…` });
+        report({ message: `Loading functions: ${items.length}/${result.function_analysis!.total_functions}…` });
         const page = parseFunctionPage(await request(`${route}/functions?limit=100${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`),
           result.scan_id, result.full_commit_hash, result.function_analysis!, filePaths);
         requireValid(page.items.length <= 100);
@@ -224,17 +224,17 @@ export async function scanService(options: ClientOptions, workspacePath: string,
         requireValid(items.filter(fn => fn.file_path === file.path).length === (file.function_count ?? 0));
       }
       result.functions = items;
-      report({ message: `Đã tải ${items.length} function.` });
+      report({ message: `Loaded ${items.length} functions.` });
     }
     controller.signal.throwIfAborted();
     return result;
   } finally { clearTimeout(deadline); signal.removeEventListener('abort', abort); }
 }
 export function progressMessage(status: ScanStatus): string {
-  const title = { accepted: 'Đã nhận yêu cầu', running: 'Đang trích xuất dữ liệu Git…', completed: 'Quét hoàn tất', failed: 'Quét thất bại', timed_out: 'Quét quá thời hạn' }[status.status];
+  const title = { accepted: 'Request accepted', running: 'Extracting Git data…', completed: 'Scan complete', failed: 'Scan failed', timed_out: 'Scan timed out' }[status.status];
   const percent = status.progress_percent == null ? '' : ` ${status.progress_percent}%`;
-  const files = status.total_files == null ? '' : ` (${status.processed_files}/${status.total_files} file)`;
-  const dirty = status.warnings?.some(w => w.code === 'DIRTY_WORKING_TREE') ? ' — Có thay đổi chưa commit; chỉ phân tích commit đã chọn.' : '';
+  const files = status.total_files == null ? '' : ` (${status.processed_files}/${status.total_files} files)`;
+  const dirty = status.warnings?.some(w => w.code === 'DIRTY_WORKING_TREE') ? ' — Uncommitted changes exist; only the selected commit is analyzed.' : '';
   return title + percent + files + dirty;
 }
 
@@ -254,7 +254,7 @@ export async function fetchPilotScores(options: ClientOptions, scanId: string, p
     if (!response.ok) { return undefined; }
     const value: unknown = await response.json();
     requireValid(object(value) && value.scan_id === scanId && value.status === 'pilot_not_validated' &&
-      value.feature_schema_version === 'file-python-s2-v3' && Array.isArray(value.scores));
+      value.feature_schema_version === 'file-python-s2-v4' && Array.isArray(value.scores));
     const allowed = new Set(paths);
     const scores: Record<string, number> = Object.create(null);
     for (const item of value.scores) {
@@ -269,6 +269,65 @@ export async function fetchPilotScores(options: ClientOptions, scanId: string, p
   finally { clearTimeout(timer); }
 }
 
+
+/** Within-scan review priority (top 20% by within-repo churn, evaluated on holdout v6). Never a probability or risk_score. */
+export interface PriorityEvidence { name: 'churn' | 'touching_commits' | 'contributor_count' | 'recency_days';
+  value: number | null; share_exceeded: number | null; missing_reason: string | null }
+export interface PriorityWarning { code: string; reason: string }
+export type ReviewPriority = Record<string, { rank: number; top: boolean; evidence: PriorityEvidence[]; warnings: PriorityWarning[] }>;
+const evidenceNames = new Set(['churn', 'touching_commits', 'contributor_count', 'recency_days']);
+function parseEvidence(value: unknown): PriorityEvidence[] {
+  if (value === undefined) { return []; }  // older backend: rank only
+  requireValid(Array.isArray(value) && value.length <= 8);
+  return (value as unknown[]).map(item => {
+    requireValid(object(item) && typeof item.name === 'string' && evidenceNames.has(item.name) &&
+      (item.value === null || (typeof item.value === 'number' && Number.isFinite(item.value) && item.value >= 0)) &&
+      (item.share_exceeded === null || (typeof item.share_exceeded === 'number' && item.share_exceeded >= 0 && item.share_exceeded <= 1)) &&
+      (item.missing_reason === null || (typeof item.missing_reason === 'string' && item.missing_reason.length <= 100)) &&
+      (item.value === null) === (item.share_exceeded === null));
+    return { name: item.name, value: item.value, share_exceeded: item.share_exceeded, missing_reason: item.missing_reason } as PriorityEvidence;
+  });
+}
+function parsePriorityWarnings(value: unknown): PriorityWarning[] {
+  if (value === undefined) { return []; }
+  requireValid(Array.isArray(value) && value.length <= 8);
+  return (value as unknown[]).map(item => {
+    requireValid(object(item) && typeof item.code === 'string' && /^[A-Z_]{1,64}$/.test(item.code) &&
+      typeof item.reason === 'string' && item.reason.length <= 100);
+    return { code: item.code as string, reason: item.reason as string };
+  });
+}
+export async function fetchReviewPriority(options: ClientOptions, scanId: string, paths: string[]):
+  Promise<ReviewPriority | undefined> {
+  const endpoint = normalizeEndpoint(options.endpoint);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.requestTimeoutMs);
+  try {
+    if (options.githubSessionId && !/^[a-f0-9]{32}$/.test(options.githubSessionId)) { return undefined; }
+    const prefix = options.githubSessionId ? `/github/${options.githubSessionId}` : '';
+    const response = await fetch(`${endpoint}${prefix}/api/v1/scans/${scanId}/review-priority`, {
+      headers: { Authorization: `Bearer ${options.token}` }, redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) { return undefined; }
+    const value: unknown = await response.json();
+    requireValid(object(value) && value.scan_id === scanId && value.status === 'evaluated_ranking_holdout_v6' &&
+      value.policy === 'within_repo_top20_log_churn_v3' && value.official_risk_score_enabled === false &&
+      value.probability_available === false && Array.isArray(value.files) && typeof value.flagged === 'number');
+    const allowed = new Set(paths);
+    const result: ReviewPriority = Object.create(null);
+    let top = 0;
+    for (const item of value.files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in result) &&
+        Number.isInteger(item.rank) && (item.rank as number) >= 1 && (item.priority === 'top' || item.priority === 'normal'));
+      result[item.path as string] = { rank: item.rank as number, top: item.priority === 'top',
+        evidence: parseEvidence(item.evidence), warnings: parsePriorityWarnings(item.warnings) };
+      if (item.priority === 'top') { top += 1; }
+    }
+    requireValid(Object.keys(result).length === paths.length && top === value.flagged);
+    return result;
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
 
 const coverageKeys = ['attempted_files', 'parsed_files', 'failed_files', 'syntax_error_files', 'skipped_files', 'total_functions'] as const;
 function parseAnalysis(value: unknown): FunctionAnalysis {

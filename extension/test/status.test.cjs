@@ -30,16 +30,16 @@ test('status bar reports verified backend connection, token error and disconnect
   const bar = new GiraStatusBar({ get: async () => 'test-token' });
   try {
     await bar.refresh();
-    assert.match(items.at(-1).text, /Đã kết nối/);
+    assert.match(items.at(-1).text, /Connected/);
     bar.scanning();
-    assert.match(items.at(-2).text, /Đang quét/);
+    assert.match(items.at(-2).text, /Scanning/);
     bar.ready();
-    assert.match(items.at(-2).text, /Sẵn sàng/);
+    assert.match(items.at(-2).text, /Ready/);
     response = { ok: false, status: 401 };
     await bar.refresh();
     assert.match(items.at(-1).text, /Token sai/);
     global.fetch = async () => { throw new Error('offline'); };
     await bar.refresh();
-    assert.match(items.at(-1).text, /Mất kết nối/);
+    assert.match(items.at(-1).text, /Disconnected/);
   } finally { bar.dispose(); global.fetch = originalFetch; }
 });

@@ -15,7 +15,7 @@ function data() {
     start_line:i*2+1, end_line:i*2+2, raw_complexity:1, priority_percentile:null, eligibility:'eligible', reason:null,
     function_policy_version:policy, evidence:[{name:'raw_complexity',value:1,unit:'decision_count_plus_one',
       definition_version:policy,source_kind:'static_analysis',source_revision:sha,window:null}]}));
-  const manifest = { result_schema_version:'git-report-s2-v4',feature_schema_version:'file-python-s2-v3',
+  const manifest = { result_schema_version:'git-report-s2-v4',feature_schema_version:'file-python-s2-v4',
     scan_id:id,repository_id:repo,full_commit_hash:sha,revision:'HEAD',warnings:[],function_analysis:summary,
     configuration:{history_scope:'all',history_policy:'first-parent-rename50-v1',function_policy:policy},
     files:[{path:'sample.py',added_lines:1,deleted_lines:0,churn:1,touching_commits:1,contributor_count:1,
@@ -88,9 +88,9 @@ test('function contract rejects invalid identity, evidence, percentile and cover
   assert.throws(()=>parseManifest(manifest,id,repo,sha),e=>e.code==='INVALID_RESPONSE');
 });
 test('report distinguishes empty, partial, failed and skipped, and escapes warning details',()=>{
-  for(const [state,reason,text] of [['completed','NO_FUNCTIONS','Không tìm thấy function'],
-    ['partial','INCOMPLETE_FUNCTION_ANALYSIS','chưa đầy đủ'],['failed','ALL_FILES_SYNTAX_ERROR','Không thể phân tích'],
-    ['not_run','ALL_FILES_SKIPPED','Không có file đủ điều kiện']]) {
+  for(const [state,reason,text] of [['completed','NO_FUNCTIONS','No functions found'],
+    ['partial','INCOMPLETE_FUNCTION_ANALYSIS','incomplete'],['failed','ALL_FILES_SYNTAX_ERROR','Function analysis failed'],
+    ['not_run','ALL_FILES_SKIPPED','No eligible files']]) {
     const {manifest}=data();manifest.functions=[];
     manifest.function_analysis={...manifest.function_analysis,function_analysis_status:state,reason,total_functions:0};
     manifest.warnings=[{message:'<script>',file_path:'<file>',next_action:'<fix>'}];

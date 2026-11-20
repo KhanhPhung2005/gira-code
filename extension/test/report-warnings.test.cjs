@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {renderReport}=require('../out/report.js');
-const result={scan_id:'scan',revision:'HEAD',full_commit_hash:'a'.repeat(40),feature_schema_version:'file-python-s2-v3',files:[],warnings:[],
+const result={scan_id:'scan',revision:'HEAD',full_commit_hash:'a'.repeat(40),feature_schema_version:'file-python-s2-v4',files:[],warnings:[],
  functions:[{file_path:'discount.py',qualified_name:'calculate_discount',start_line:1,end_line:7,raw_complexity:3}]};
 test('legacy report links to allowed snapshot commands with encoded arguments',()=>{
  const html=renderReport(result,'repo',false);

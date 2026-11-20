@@ -5,7 +5,7 @@ const { renderReport } = require('../out/report');
 
 function report() {
   return {
-    result_schema_version: 'git-report-s2-v3', feature_schema_version: 'file-python-s2-v3',
+    result_schema_version: 'git-report-s2-v3', feature_schema_version: 'file-python-s2-v4',
     scan_id: 's', repository_id: 'r', full_commit_hash: 'a'.repeat(40), revision: 'HEAD', warnings: [],
     configuration: { history_scope: 'all', history_policy: 'first-parent-rename50-v1', function_policy: 'python-ast-decisions-v1' },
     files: [{ path: 'sample.py', added_lines: null, deleted_lines: null, churn: null, relative_churn: null,
@@ -19,11 +19,11 @@ function report() {
 test('Sprint 2 accepts unavailable history and renders function names safely', () => {
   const value = parseSprint2Result(report(), 's', 'r', 'a'.repeat(40));
   const html = renderReport(value, '<workspace>', false);
-  assert.match(html, /Không đủ dữ liệu/);
+  assert.match(html, /Not enough data/);
   assert.match(html, /SHALLOW_HISTORY/);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>/);
-  assert.doesNotMatch(html, /Chưa có điểm rủi ro ML hoặc phân tích cấp hàm/);
+  assert.doesNotMatch(html, /No ML risk score or function-level analysis yet/);
 });
 
 test('Sprint 2 rejects missing reasons, invalid metrics and function ranges', () => {

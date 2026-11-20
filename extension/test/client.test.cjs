@@ -54,7 +54,7 @@ for (const mode of ['success', 'reuse', 'empty', 'dirty']) {
     assert.equal(server.submits(), 1);
     assert.ok(events.some(event => event.status?.status === 'running'));
     assert.ok(!events.find(event => event.status?.status === 'running').message.includes('%'));
-    if (mode === 'dirty') { assert.ok(events.some(event => event.message.includes('chưa commit'))); }
+    if (mode === 'dirty') { assert.ok(events.some(event => event.message.includes('Uncommitted changes'))); }
   });
 }
 for (const [mode, code] of [['bad-token','TOKEN_INVALID'], ['not-git','WORKSPACE_NOT_GIT'], ['mismatch','REPOSITORY_MISMATCH'], ['revision','REVISION_INVALID'], ['failed','WORKER_FAILED'], ['missing','SCAN_NOT_FOUND'], ['malformed','INVALID_RESPONSE'], ['wrong-sha','INVALID_RESPONSE']]) {

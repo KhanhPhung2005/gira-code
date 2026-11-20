@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import io
 import os
 from pathlib import Path
+import secrets
 import tokenize
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
@@ -29,10 +30,33 @@ def default_database(repository):
     return base / 'GIRA' / 'sprint2' / f'{repository_identity(repository)}.sqlite3'
 
 
+def persistent_session_token(repository):
+    """Reuse one local token across backend restarts for this repository."""
+    explicit = os.environ.get('GIRA_SESSION_TOKEN')
+    if explicit is not None:
+        return explicit
+    path = default_database(repository).with_suffix('.token')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, 'w', encoding='ascii') as stream:
+            token = secrets.token_urlsafe(32)
+            stream.write(token)
+    except FileExistsError:
+        token = path.read_text(encoding='ascii').strip()
+    if not token or not token.isascii() or any(ord(char) < 33 or ord(char) > 126 for char in token):
+        raise ValueError(f'Invalid GIRA session token file: {path}')
+    return token
+
+
 def create_app(repository: Path, token: str, database: Path | None = None,
                config: ExtractionConfig | None = None, pilot_model: Path | None = None,
-               *, github: bool = True):
+               *, github: bool = True, label_checker=None, probability_mode: str = 'on',
+               risk_score_enablement: Path | None = None):
     repository = Path(repository).resolve()
+    # FR-07: official risk_score only with a verified pilot PASS manifest; an invalid manifest stops startup.
+    from backend.risk_scoring import load_enablement
+    risk_enablement = load_enablement(risk_score_enablement) if risk_score_enablement is not None else None
     config = config or ExtractionConfig()
     repository_id = repository_identity(repository)
     database = outside_repository(database or default_database(repository), repository)
@@ -258,9 +282,13 @@ def create_app(repository: Path, token: str, database: Path | None = None,
 
     if github:
         from backend.github_import import install_github_routes
-        install_github_routes(app, token, database.parent / "github", config, create_app, pilot_model)
+        from functools import partial
+        factory = partial(create_app, probability_mode=probability_mode, risk_score_enablement=risk_score_enablement)
+        install_github_routes(app, token, database.parent / "github", config, factory, pilot_model)
     from backend.scoring_routes import register_scoring_routes
     register_scoring_routes(app, store, repository_id, pilot_scorer)
+    from backend.label_routes import register_label_routes
+    register_label_routes(app, store, repository, repository_id, config, label_checker, probability_mode, risk_enablement)
     return app
 
 
@@ -273,10 +301,15 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--pilot-model', type=Path,
                         help='Explicit path to a trusted local pilot .joblib artifact')
+    parser.add_argument('--defect-probability', choices=('off', 'on'), default='on',
+                        help='v5 defect probability from user-confirmed bug-fix labels (passed holdout v5); off hides it')
+    parser.add_argument('--risk-score-enablement', type=Path,
+                        help='PASS manifest from the real-user pilot (risk_score_enablement.json); fills official risk_score')
     args = parser.parse_args()
     config = ExtractionConfig.model_validate_json(args.config.read_text(encoding='utf-8')) if args.config else ExtractionConfig()
-    app = create_app(args.repository, os.environ.get('GIRA_SESSION_TOKEN', ''), args.database,
-                     config, args.pilot_model)
+    app = create_app(args.repository, persistent_session_token(args.repository), args.database,
+                     config, args.pilot_model, probability_mode=args.defect_probability,
+                     risk_score_enablement=args.risk_score_enablement)
     uvicorn.run(app, host='127.0.0.1', port=args.port)
 
 

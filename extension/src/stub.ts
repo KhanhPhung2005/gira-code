@@ -26,6 +26,7 @@ export interface ScanResult {
   full_commit_hash: string;
   files: Array<{
     path: string;
+    blob_id?: string;
     added_lines: number | null;
     deleted_lines: number | null;
     churn: number | null;
