@@ -44,7 +44,6 @@ const metric = (value: number | null | undefined) => value == null ? '—' : val
 
 export function ConnectedApp() {
   const [tab, setTab] = useState<TabKey>('setup');
-  const [sourceType, setSourceType] = useState<'local' | 'github'>('local');
   const [githubUrl, setGithubUrl] = useState('');
   const [workspace, setWorkspace] = useState('');
   const [revision, setRevision] = useState('HEAD');
@@ -114,7 +113,7 @@ export function ConnectedApp() {
   const scan = () => {
     if (!host) { setError('Open this view inside the VS Code extension.'); return; }
     if (!revision.trim()) { setError('Enter a valid revision or commit SHA.'); return; }
-    if (sourceType === 'github') {
+    if (githubUrl.trim()) {
       const url = githubUrl.trim();
       if (!/^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+\/?$/.test(url)) {
         setError('Please enter a valid GitHub URL in the format https://github.com/owner/repo.');
@@ -126,7 +125,7 @@ export function ConnectedApp() {
     host.postMessage({ 
       command: 'scan', 
       revision: revision.trim(),
-      githubUrl: sourceType === 'github' ? githubUrl.trim() : undefined
+      githubUrl: githubUrl.trim() || undefined
     });
   };
   const openFile = (path: string, line = 1) => host?.postMessage({ command: 'openFile', path, line });
@@ -185,19 +184,29 @@ export function ConnectedApp() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center gap-2 border-b border-[#303640] bg-[#111317] px-3 py-2 text-[11px]">
           <span className="bg-[#087dcc] px-2 py-1 font-bold uppercase tracking-wider text-white">◎ GIRA DEFECT INTELLIGENCE</span>
-          <span className="text-slate-400">▣ Local backend {repository?.endpoint ?? '127.0.0.1:8765'}</span>
-          <span className={repository?.status === 'ready' ? 'text-emerald-400' : 'text-amber-300'}>● {repository?.status === 'ready' ? 'Connected' : repository?.status === 'missing_token' ? 'Token required' : 'Disconnected'}</span>
-          <span className="ml-auto text-slate-500">Git snapshot · Python AST</span>
+          <span className="text-slate-400">Backend {repository?.endpoint ?? 'http://127.0.0.1:8765'}</span>
+          <span className={repository?.status === 'ready' ? 'text-emerald-400' : 'text-amber-300'}>● {repository?.status === 'ready' ? 'Connected' : repository?.status === 'missing_token' ? 'Token required' : 'Backend Offline'}</span>
+          <span className="ml-auto text-slate-500">Git history · Python AST</span>
         </header>
         <nav className="flex flex-wrap gap-1 border-b border-[#303640] bg-[#111317] p-1 md:hidden">
           {nav.map(([key, label]) => <button key={key} onClick={() => setTab(key)}
             className={tab === key ? 'bg-[#087dcc] px-2 py-1 text-white' : 'px-2 py-1 text-slate-400'}>{label}</button>)}
         </nav>
         <main className="flex-1 min-w-0 p-2 md:p-3 space-y-3">
-        {tab === 'setup' && <InspectorSetup workspace={workspace} revision={revision} onRevision={setRevision}
-          onScan={scan} onToken={() => host?.postMessage({ command: 'setToken' })} scanning={scanning}
-          repository={repository} resultFiles={result ? files.length : null} resultWarnings={result?.warnings ?? []}
-          sourceType={sourceType} onSourceType={setSourceType} githubUrl={githubUrl} onGithubUrl={setGithubUrl} />}
+        {tab === 'setup' && <InspectorSetup 
+          workspace={workspace} 
+          onWorkspace={setWorkspace}
+          revision={revision} 
+          onRevision={setRevision}
+          githubUrl={githubUrl}
+          onGithubUrl={setGithubUrl}
+          onScan={scan} 
+          onToken={() => host?.postMessage({ command: 'setToken' })} 
+          scanning={scanning}
+          repository={repository} 
+          resultFiles={result ? files.length : null} 
+          resultWarnings={result?.warnings ?? []} 
+        />}
         {tab === 'progress' && <section className="gira-card space-y-4">
           <div className="flex items-center gap-2 text-sky-300"><Activity className="w-5 h-5" /><h2 className="font-semibold">Scan Progress</h2></div>
           <p className="text-sm">{progress}</p>
