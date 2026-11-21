@@ -79,7 +79,8 @@ export interface ClientOptions {
   apiVersion?: 'v1' | 'v2'; githubUrl?: string; githubSessionId?: string;
 }
 export function parseSprint2Result(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
-  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v3' && value.feature_schema_version === 'file-python-s2-v3' &&
+  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v3' &&
+    ['file-python-s2-v3', 'file-python-s2-v4'].includes((value as any).feature_schema_version) &&
     value.scan_id === id && value.repository_id === repositoryId && value.full_commit_hash === hash && typeof value.revision === 'string' && Array.isArray(value.files) &&
     object(value.configuration) && value.configuration.history_scope === 'all' &&
     typeof value.configuration.history_policy === 'string' && typeof value.configuration.function_policy === 'string');
@@ -254,7 +255,7 @@ export async function fetchPilotScores(options: ClientOptions, scanId: string, p
     if (!response.ok) { return undefined; }
     const value: unknown = await response.json();
     requireValid(object(value) && value.scan_id === scanId && value.status === 'pilot_not_validated' &&
-      value.feature_schema_version === 'file-python-s2-v3' && Array.isArray(value.scores));
+      ['file-python-s2-v3', 'file-python-s2-v4'].includes((value as any).feature_schema_version) && Array.isArray(value.scores));
     const allowed = new Set(paths);
     const scores: Record<string, number> = Object.create(null);
     for (const item of value.scores) {
@@ -284,7 +285,7 @@ function parseAnalysis(value: unknown): FunctionAnalysis {
 }
 
 export function parseManifest(value: unknown, id: string, repositoryId: string, hash: string): ScanResult {
-  requireValid(object(value) && value.result_schema_version === 'git-report-s2-v4' && Array.isArray(value.files));
+  requireValid(object(value) && ['git-report-s2-v3', 'git-report-s2-v4'].includes((value as any).result_schema_version) && Array.isArray(value.files));
   const analysis = parseAnalysis(value.function_analysis);
   requireValid(value.files.every((file: unknown) => object(file) && !('functions' in file) &&
     ['completed', 'failed', 'skipped'].includes(file.function_analysis_status) &&

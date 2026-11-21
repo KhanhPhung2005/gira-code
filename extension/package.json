@@ -2,7 +2,7 @@
   "name": "gira",
   "displayName": "GIRA — Defect Intelligence",
   "description": "Git and Python analysis with a local backend and VS Code dashboard",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "private": true,
   "publisher": "gira-c1se74",
   "engines": { "vscode": "^1.85.0" },

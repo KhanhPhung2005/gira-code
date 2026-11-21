@@ -17,7 +17,7 @@ export function renderReport(result: ScanResult, workspaceName: string, stub = t
   const functionRows = result.functions !== undefined
     ? result.functions.map(fn => ({ ...fn, path: fn.file_path }))
     : result.files.flatMap(file => (file.functions ?? []).map(fn => ({ ...fn, path: file.path })));
-  const sprint2 = result.feature_schema_version === 'file-python-s2-v3';
+  const sprint2 = result.feature_schema_version === 'file-python-s2-v3' || result.feature_schema_version === 'file-python-s2-v4';
   const metric = (value: number | null | undefined) => value == null ? 'N/A' : Number.isInteger(value) ? String(value) : value.toFixed(4);
   const title = stub ? 'GIRA — Mock Scan Results' : 'GIRA — Git Extraction Results';
   const rows = result.files.map(file => `<tr><td>${escape(file.path)}</td>
