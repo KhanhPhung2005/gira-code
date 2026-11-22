@@ -6,7 +6,7 @@
  * RFC 4180 quoting, CRLF rows, UTF-8 BOM for Excel; text that a spreadsheet would run as a
  * formula (= + - @ tab CR) is prefixed with an apostrophe.
  */
-export const CSV_SCHEMA = 'gira-report-csv-v1';
+export const CSV_SCHEMA = 'gira-report-csv-v2';
 
 export interface CsvFile {
   path: string; added_lines: number | null; deleted_lines: number | null; churn: number | null;
@@ -27,16 +27,17 @@ export interface CsvInput {
   warnings: Array<{ code?: string; message: string; file_path?: string | null; next_action?: string | null }>;
   review_priority?: Record<string, { rank: number; top: boolean; warnings?: Array<{ code: string; reason: string }> }>;
   pilot_scores?: Record<string, number>;
+  ml_ranking?: { model: string; files: Record<string, { rank: number; top: boolean; score: number }> };
 }
 
 export const CSV_COLUMNS = [
   'record_type', 'file_path', 'function_name', 'start_line', 'end_line',
-  'review_rank', 'review_top20', 'churn', 'added_lines', 'deleted_lines', 'touching_commits',
+  'review_rank', 'review_top20', 'ml_rank', 'ml_top20', 'ml_score', 'churn', 'added_lines', 'deleted_lines', 'touching_commits',
   'contributor_count', 'recency_days', 'loc', 'relative_churn', 'function_count', 'max_complexity',
   'raw_complexity', 'function_priority_percentile', 'pilot_score', 'risk_score',
   'warning_code', 'warning_message', 'missing_flags',
   'scan_id', 'revision', 'full_commit_hash', 'data_source', 'feature_schema_version', 'result_schema_version',
-  'history_policy', 'history_complete', 'file_priority_policy', 'function_priority_policy', 'csv_schema',
+  'history_policy', 'history_complete', 'file_priority_policy', 'ml_ranking_model', 'function_priority_policy', 'csv_schema',
 ] as const;
 type Column = typeof CSV_COLUMNS[number];
 type Row = Partial<Record<Column, string | number | boolean | null | undefined>>;
@@ -62,6 +63,7 @@ export function buildCsv(result: CsvInput): string {
     result_schema_version: result.result_schema_version, history_policy: result.configuration?.history_policy,
     history_complete: result.history_complete,
     file_priority_policy: result.review_priority ? 'within_repo_top20_log_churn_v3' : undefined,
+    ml_ranking_model: result.ml_ranking ? `${result.ml_ranking.model} (experimental)` : undefined,
     function_priority_policy: (result.functions ?? []).some(fn => fn.priority_percentile != null) ? 'function-complexity-percentile-v1' : undefined,
     csv_schema: CSV_SCHEMA,
   };
@@ -71,7 +73,9 @@ export function buildCsv(result: CsvInput): string {
   const rows: Row[] = [];
   for (const file of files) {
     const p = priority?.[file.path];
+    const ml = result.ml_ranking?.files[file.path];
     rows.push({ ...base, record_type: 'file', file_path: file.path, review_rank: p?.rank, review_top20: p ? p.top : undefined,
+      ml_rank: ml?.rank, ml_top20: ml ? ml.top : undefined, ml_score: ml?.score,
       churn: file.churn, added_lines: file.added_lines, deleted_lines: file.deleted_lines, touching_commits: file.touching_commits,
       contributor_count: file.contributor_count, recency_days: file.recency_days, loc: file.loc, relative_churn: file.relative_churn,
       function_count: file.function_count, max_complexity: file.max_complexity, pilot_score: result.pilot_scores?.[file.path],
