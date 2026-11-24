@@ -267,6 +267,61 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                     full_commit_hash=payload['full_commit_hash'], path=path,
                     complexity_threshold=complexity_threshold, items=items)
 
+    health_cache = {}  # scan_id -> payload; a completed scan is immutable, so its health never changes
+
+    @app.get('/api/v1/scans/{scan_id}/code-health')
+    def code_health_route(scan_id: str):
+        """Rule-based Code Health (1-10) and hotspots for every file of a completed scan; not a probability."""
+        from backend.code_health import code_health
+        from backend.review_priority import ReviewPriorityError, review_priority
+        row = store.get(scan_id, repository_id)
+        if row is None:
+            return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
+        if row['status']['status'] != 'completed':
+            return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
+        report = row['result']
+        if report['extractor_version'] != EXTRACTOR_VERSION:
+            return fail('RESCAN_REQUIRED', 'Run a new scan to compute code health with the current contract.', 409)
+        if scan_id in health_cache:
+            return health_cache[scan_id]
+        sources = {file['path']: None for file in report['files']}
+        wanted = [f for f in report['files'] if f.get('function_analysis_status') != 'skipped' and f.get('blob_id')]
+        blobs = {}
+        try:  # one `git cat-file --batch` for every pinned blob instead of two Git processes per file
+            out = GitReader(repository, config).run(
+                'cat-file', '--batch', stdin=''.join(f"{f['blob_id']}\n" for f in wanted).encode('ascii'),
+                max_bytes=256 * 1024 * 1024)
+            pos = 0
+            while pos < len(out):
+                end = out.index(b'\n', pos)
+                header = out[pos:end].split()
+                pos = end + 1
+                if len(header) == 3 and header[1] == b'blob':
+                    size = int(header[2])
+                    blobs[header[0].decode('ascii')] = out[pos:pos + size]
+                    pos += size + 1
+        except (ExtractionError, ValueError):
+            blobs = {}
+        for file in wanted:
+            raw = blobs.get(file['blob_id'])
+            if raw is None or len(raw) > config.max_blob_bytes:
+                continue
+            try:
+                encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+                sources[file['path']] = raw.decode(encoding)
+            except (UnicodeError, SyntaxError, ValueError, LookupError):
+                continue
+        try:
+            churn_top = {item['path']: item['priority'] == 'top' for item in review_priority(report)['files']}
+        except ReviewPriorityError:
+            churn_top = None  # e.g. shallow history: health still works, hotspots are not claimed
+        payload = dict(scan_id=scan_id, full_commit_hash=report['full_commit_hash'],
+                       feature_schema_version=FEATURE_SCHEMA, **code_health(report, sources, churn_top))
+        if len(health_cache) >= 8:
+            health_cache.pop(next(iter(health_cache)))
+        health_cache[scan_id] = payload
+        return payload
+
     if pilot_scorer is not None:
         @app.get('/api/v1/scans/{scan_id}/pilot-scores')
         def pilot_scores(scan_id: str):

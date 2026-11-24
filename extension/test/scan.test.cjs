@@ -40,7 +40,7 @@ test('report escapes untrusted names and clearly labels sample data', async () =
   assert.doesNotMatch(html, /<script>|<img|<svg/);
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /DEMO \/ STUB/);
-  assert.match(html, /<td>None<\/td>/);
+  assert.doesNotMatch(html, /Risk score/);  // risk_score is hidden from users
 });
 
 test('registered command handles no workspace, success, duplicate scans, failure recovery and picker cancellation', async () => {

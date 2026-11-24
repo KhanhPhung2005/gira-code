@@ -389,6 +389,59 @@ export async function fetchMlRanking(options: ClientOptions, scanId: string, pat
   finally { clearTimeout(timer); }
 }
 
+/** Rule-based Code Health (code-health-rules-v1, 1-10) and hotspots. Not a probability and never a risk_score. */
+export const HEALTH_RULES = ['COMPLEX_FUNCTION', 'LONG_FUNCTION', 'DEEP_NESTING', 'MANY_PARAMETERS', 'LARGE_FILE', 'MANY_COMPLEX_FUNCTIONS'] as const;
+export type HealthRule = typeof HEALTH_RULES[number];
+export type HealthFinding = { rule_id: HealthRule; penalty: number; value: number; threshold: number; function: string | null; line: number | null };
+export type CodeHealth = {
+  policy: string; hotspot_policy: string | null; hotspots: number;
+  files: Record<string, { score: number; level: 'healthy' | 'warning' | 'alert'; hotspot: boolean | null; findings: HealthFinding[] }>;
+  unavailable: Record<string, string>;
+};
+export async function fetchCodeHealth(options: ClientOptions, scanId: string, paths: string[]): Promise<CodeHealth | undefined> {
+  const endpoint = normalizeEndpoint(options.endpoint);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(options.requestTimeoutMs, 30000));  // reads every pinned blob
+  try {
+    if (options.githubSessionId && !/^[a-f0-9]{32}$/.test(options.githubSessionId)) { return undefined; }
+    const prefix = options.githubSessionId ? `/github/${options.githubSessionId}` : '';
+    const response = await fetch(`${endpoint}${prefix}/api/v1/scans/${scanId}/code-health`, {
+      headers: { Authorization: `Bearer ${options.token}` }, redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) { return undefined; }
+    const v: unknown = await response.json();
+    requireValid(object(v) && v.scan_id === scanId && v.status === 'rule_based_not_validated' && v.policy === 'code-health-rules-v1' &&
+      (v.hotspot_policy === null || v.hotspot_policy === 'churn-top20-x-health-below-8-v1') && v.official_risk_score_enabled === false &&
+      Number.isSafeInteger(v.hotspots) && Array.isArray(v.files) && Array.isArray(v.unavailable_files));
+    const allowed = new Set(paths);
+    const files: CodeHealth['files'] = Object.create(null);
+    const unavailable: Record<string, string> = Object.create(null);
+    let hotspots = 0;
+    for (const item of v.files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in files) &&
+        finite(item.score) && item.score >= 1 && item.score <= 10 && ['healthy', 'warning', 'alert'].includes(item.level) &&
+        (item.hotspot === null || typeof item.hotspot === 'boolean') && (item.hotspot === null) === (v.hotspot_policy === null) &&
+        Array.isArray(item.findings) && item.findings.length <= HEALTH_RULES.length);
+      const findings = (item.findings as unknown[]).map(f => {
+        requireValid(object(f) && HEALTH_RULES.includes(f.rule_id) && finite(f.penalty) && f.penalty > 0 && finite(f.value) &&
+          finite(f.threshold) && (f.function === null || (typeof f.function === 'string' && f.function.length <= 500)) &&
+          (f.line === null || (Number.isSafeInteger(f.line) && f.line >= 1)));
+        return { rule_id: f.rule_id, penalty: f.penalty, value: f.value, threshold: f.threshold, function: f.function, line: f.line } as HealthFinding;
+      });
+      if (item.hotspot === true) { hotspots += 1; }
+      files[item.path] = { score: item.score, level: item.level, hotspot: item.hotspot, findings };
+    }
+    for (const item of v.unavailable_files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in files) &&
+        !(item.path in unavailable) && typeof item.reason === 'string' && /^[A-Z_]{1,64}$/.test(item.reason));
+      unavailable[item.path] = item.reason;
+    }
+    requireValid(hotspots === v.hotspots && Object.keys(files).length + Object.keys(unavailable).length === paths.length);
+    return { policy: v.policy, hotspot_policy: v.hotspot_policy, hotspots, files, unavailable };
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
 const coverageKeys = ['attempted_files', 'parsed_files', 'failed_files', 'syntax_error_files', 'skipped_files', 'total_functions'] as const;
 function parseAnalysis(value: unknown): FunctionAnalysis {
   requireValid(object(value) && ['not_run', 'completed', 'partial', 'failed'].includes(value.function_analysis_status) &&
