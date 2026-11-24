@@ -54,6 +54,8 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!panel) { return; }
     const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
     const config = vscode.workspace.getConfiguration('gira');
+    // The dashboard's Revision box starts from gira.revision instead of a hard-coded HEAD.
+    panel.post({ command: 'configuredRevision', revision: config.get<string>('revision', 'HEAD') || 'HEAD' });
     if (config.get<string>('mode', 'service') === 'stub') {
       panel.post({ command: 'repository', status: 'demo', workspacePath });
       return;
@@ -96,6 +98,9 @@ export function activate(context: vscode.ExtensionContext): void {
     } finally { clearTimeout(timeout); }
   }
   context.subscriptions.push(vscode.commands.registerCommand('gira.refreshContext', refreshContext));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+    if (event.affectsConfiguration('gira.revision')) { void refreshContext(); }
+  }));
 
   async function sessionToken(endpoint: string, replace = false): Promise<string | undefined> {
     const key = `session:${endpoint}`;

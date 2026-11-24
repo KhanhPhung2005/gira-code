@@ -11,7 +11,8 @@ test('service command stores token securely, uses workspace/revision, preserves 
   const controllerToken = { isCancellationRequested: false, onCancellationRequested: listener => { cancel = listener; return { dispose() {} }; } };
   const api = {
     workspace: { isTrusted: true, workspaceFolders: [{ name: 'real repo', uri: { scheme: 'file', fsPath: '/repo' } }],
-      getConfiguration: () => ({ get: (key, fallback) => key === 'revision' ? 'develop' : fallback }) },
+      getConfiguration: () => ({ get: (key, fallback) => key === 'revision' ? 'develop' : fallback }),
+      onDidChangeConfiguration: () => ({ dispose() {} }) },
     commands: { registerCommand: (id, callback) => { commands.set(id, callback); return { dispose() {} }; } },
     ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
     window: {

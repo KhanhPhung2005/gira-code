@@ -38,6 +38,7 @@ type HostMessage =
       configuration?: RepositoryState['configuration']; warnings?: RepositoryState['warnings']; pilotModelEnabled?: boolean;
       probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean }
   | { command: 'scanning'; revision: string }
+  | { command: 'configuredRevision'; revision: string }
   | { command: 'progress'; message: string; percent: number | null }
   | { command: 'result'; result: ScanResult }
   | { command: 'source'; scanId: string; path: string; content: string }
@@ -85,6 +86,9 @@ export function ConnectedApp() {
   const [sourceError, setSourceError] = useState('');
   const selectedPathRef = useRef('');
   const scanIdRef = useRef('');
+  // gira.revision from VS Code settings; a changed setting replaces what was typed, an unchanged one does not.
+  const configuredRevisionRef = useRef<string | null>(null);
+  const revisionEditedRef = useRef(false);
   const [candidates, setCandidates] = useState<Candidates | null>(null);
   const [labelsError, setLabelsError] = useState('');
   const [pending, setPending] = useState<Record<string, boolean>>({});
@@ -100,6 +104,12 @@ export function ConnectedApp() {
       if (message.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'labels'].includes(message.tab)) {
         setTab(message.tab as 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'labels');
         if (message.tab === 'labels') { host?.postMessage({ command: 'bugfixCandidates' }); }
+      }
+      if (message.command === 'configuredRevision') {
+        if (!revisionEditedRef.current || message.revision !== configuredRevisionRef.current) {
+          setRevision(message.revision); revisionEditedRef.current = false;
+        }
+        configuredRevisionRef.current = message.revision;
       }
       if (message.command === 'repository') {
         setRepository(message);
@@ -207,7 +217,7 @@ export function ConnectedApp() {
             className={tab === key ? 'bg-[#087dcc] px-2 py-1 text-white' : 'px-2 py-1 text-slate-400'}>{label}</button>)}
         </nav>
         <main className="flex-1 min-w-0 p-2 md:p-3 space-y-3">
-        {tab === 'setup' && <InspectorSetup workspace={workspace} revision={revision} onRevision={setRevision}
+        {tab === 'setup' && <InspectorSetup workspace={workspace} revision={revision} onRevision={value => { revisionEditedRef.current = true; setRevision(value); }}
           onScan={scan} onToken={() => host?.postMessage({ command: 'setToken' })} scanning={scanning}
           repository={repository} resultFiles={result ? files.length : null} resultWarnings={result?.warnings ?? []} />}
         {tab === 'progress' && <section className="gira-card space-y-4">
