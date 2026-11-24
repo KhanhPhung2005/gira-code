@@ -44,7 +44,7 @@ Muốn đưa ML lên làm thứ tự chính thức thì đi **Đường B**: gia
 ## 4. Trên VS Code
 - Tab **Analysis result** có badge "ML ranking available (experimental)" và công tắc **Order by: Churn (official) | ML rank_v6 (experimental)**.
 - Bảng file có cột **ML rank (exp.)**. Khi chọn chế độ ML, có thêm cột **ML: main factors**, liệt kê feature theo mức đóng góp, kèm một đoạn giải thích trung thực về bằng chứng.
-- CSV (schema `gira-report-csv-v2`) có thêm các cột `ml_rank`, `ml_top20`, `ml_score`, `ml_ranking_model`. Thứ tự các dòng vẫn theo churn.
+- CSV (schema `gira-report-csv-v3`) có thêm các cột `ml_rank`, `ml_top20`, `ml_score`, `ml_ranking_model`, `review_tier` và `review_tier_policy`. Thứ tự các dòng vẫn theo churn.
 - Chú thích trong editor vẫn theo thứ tự churn chính thức.
 
 ## 5. Kiểm chứng
@@ -56,3 +56,17 @@ Muốn đưa ML lên làm thứ tự chính thức thì đi **Đường B**: gia
 - Test tự động:
   - `backend/tests/test_ml_ranking.py`: 7 test, gồm cả test route;
   - `extension/test/ml-ranking.test.cjs` và thêm 1 test CSV.
+
+## 6. Phân tầng review (churn + ML), cập nhật 24/11/2026
+- Mục đích: cho QA biết nên xem file nào trước khi đọc **cả hai** thứ tự cùng lúc.
+
+  | Tầng | Điều kiện | Ý nghĩa cho QA |
+  |---|---|---|
+  | **Tier 1** | Có trong top 20% churn **và** top 20% ML | Hai cách cùng đồng ý, nên review trước |
+  | **Tier 2** | Chỉ có trong một bên (ghi rõ "churn only" hoặc "ML only") | Review tiếp theo. Với "ML only", xem cột yếu tố chính để biết vì sao |
+  | **Tier 3** | Không có trong bên nào | Review sau cùng |
+  | — | File test, docs hoặc script mà ML không xếp hạng, hoặc không có ML ranking | Không phân tầng |
+
+- Trên dashboard: công tắc **Order by** có thêm nút **Review tiers (churn + ML)**, bảng file có cột **Review tier**, và có badge đếm số file Tier 1 và Tier 2. Trong cùng một tầng, file vẫn sắp theo thứ tự churn.
+- Trong CSV: cột `review_tier` (1, 2, 3 hoặc trống) và `review_tier_policy = churn-top20-x-rank_v6-top20-tiers-v1`.
+- **Giới hạn, phải ghi trong báo cáo:** phân tầng chỉ là **cách trình bày hai thứ tự đã có**, không phải model mới. Nó chưa được kiểm chứng trên holdout nào, nên không được viết là "tìm được nhiều lỗi hơn". Churn vẫn là thứ tự chính thức. rank_v6 vẫn là thử nghiệm (FAIL_KEEP_CHURN ở holdout v6 và v7). `risk_score` không đổi.

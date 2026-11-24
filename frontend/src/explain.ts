@@ -40,3 +40,20 @@ export function functionPriorityText(percentile: number | null): string {
   if (percentile == null) { return '—'; }
   return percentile >= FUNCTION_TOP ? `Top 10% · ≥ ${pct(percentile)}` : `≥ ${pct(percentile)}`;
 }
+
+/**
+ * Review tiers (churn-top20-x-rank_v6-top20-tiers-v1): 1 = both the official churn top 20% and the experimental
+ * rank_v6 top 20% flag the file; 2 = only one does; 3 = neither; null = not ranked by both.
+ * A presentation of two existing rankings, not a validated model. Same rule as extension/src/csv.ts reviewTier().
+ */
+export type ReviewTier = 1 | 2 | 3;
+export function reviewTier(churnTop: boolean | undefined, mlTop: boolean | undefined): ReviewTier | null {
+  if (churnTop === undefined || mlTop === undefined) { return null; }
+  return churnTop && mlTop ? 1 : churnTop || mlTop ? 2 : 3;
+}
+
+export function reviewTierText(tier: ReviewTier | null, churnTop: boolean | undefined): string {
+  if (tier === 1) { return 'Tier 1 · churn + ML agree'; }
+  if (tier === 2) { return churnTop ? 'Tier 2 · churn only' : 'Tier 2 · ML only'; }
+  return tier === 3 ? 'Tier 3' : '—';
+}
