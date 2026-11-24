@@ -225,10 +225,10 @@ Mỗi test case gồm: **Bước làm**, **Kết quả mong đợi**, **Ảnh c�
 **Mong đợi**
 - Chưa đủ nhãn: báo thiếu nhãn (LABELS_INSUFFICIENT), kèm số đã gắn trên số cần gắn.
 - Đủ nhãn:
-  - thẻ hiện **VALIDATED ON HOLDOUT v5**;
+  - thẻ hiện **VALIDATED ON HOLDOUT v5** và badge vàng **NOT CALIBRATED IN HUMAN-LABEL PILOT A1**;
   - tỷ lệ của repo kèm **khoảng 90%**;
   - bảng xác suất từng file, file churn cao có xác suất cao hơn;
-  - dòng *"Not an official risk_score yet: the real-user pilot has not passed."*
+  - đoạn mô tả nêu cả kết quả holdout v5 (ECE 0.018) lẫn pilot A1 (ECE 0.155) và dòng *"Not an official risk_score: the real-user pilot (amendment A1) did not pass."*
 
 📸 `TC_ACC_13a_insufficient.png`, `TC_ACC_13b_probability.png`.
 
