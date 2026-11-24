@@ -14,6 +14,7 @@ from backend.sprint2_contracts import EXTRACTOR_VERSION
 
 logger = logging.getLogger(__name__)
 PROBABILITY_MODES = ("off", "on")
+LABELING_MODES = ("push", "research")  # research: pilot amendment A1 only (backend/research_labeling.py)
 VALIDATION = {"holdout": "v5", "gates_passed": ["H1", "H2", "H3", "H4", "H5"], "reproduction_h5": "passed",
               "report": "gira_defect_probability_v5_2026-11-14/reports/holdout_v5_result.md"}
 
@@ -23,9 +24,13 @@ class LabelBody(BaseModel):
 
 
 def register_label_routes(app, store, repository, repository_id, config, checker=None, probability_mode="on",
-                          risk_enablement=None):
+                          risk_enablement=None, labeling_mode="push"):
     if probability_mode not in PROBABILITY_MODES:
         raise ValueError(f"probability_mode must be one of {PROBABILITY_MODES}")
+    if labeling_mode not in LABELING_MODES:
+        raise ValueError(f"labeling_mode must be one of {LABELING_MODES}")
+    if labeling_mode == "research" and risk_enablement is not None:
+        raise ValueError("research labeling cannot be combined with an official risk_score")
     checker = checker or GitHubPermissionChecker()
     params = load_params()
 
@@ -73,7 +78,7 @@ def register_label_routes(app, store, repository, repository_id, config, checker
     def labeling_info():
         name = slug()
         return {"github_repository": name, "labeling_supported": name is not None,
-                "required_permission": "push", "probability_mode": probability_mode,
+                "required_permission": labeling_mode, "labeling_mode": labeling_mode, "probability_mode": probability_mode,
                 "official_risk_score_enabled": risk_enablement is not None}
 
     @app.post("/api/v1/repository/labeling/verify")

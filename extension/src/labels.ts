@@ -53,6 +53,7 @@ const MESSAGES = (): Record<string, string> => ({
   GITHUB_TOKEN_REQUIRED: 'Sign in to GitHub to label commits.',
   GITHUB_TOKEN_INVALID: 'GitHub rejected the token. Sign in to GitHub again in VS Code.',
   REPO_PERMISSION_DENIED: 'This GitHub account has no push permission on the repository, so it cannot label commits.',
+  REPO_NOT_PUBLIC: 'Research labeling (pilot amendment A1) only works on public GitHub repositories.',
   REPO_REMOTE_UNSUPPORTED: 'The repository has no origin remote on github.com, so permission cannot be verified.',
   GITHUB_UNAVAILABLE: 'Could not check GitHub permission. Try again later.',
   LABELS_INSUFFICIENT: 'Label every commit in the list before computing the probability.',

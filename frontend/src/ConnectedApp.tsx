@@ -35,7 +35,8 @@ type HostMessage =
   | { command: 'navigate'; tab: string }
   | { command: 'repository'; status: RepositoryState['status']; workspacePath?: string; endpoint?: string;
       rootPath?: string; branch?: string | null; fullCommitHash?: string; shallow?: boolean;
-      configuration?: RepositoryState['configuration']; warnings?: RepositoryState['warnings']; pilotModelEnabled?: boolean }
+      configuration?: RepositoryState['configuration']; warnings?: RepositoryState['warnings']; pilotModelEnabled?: boolean;
+      probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean }
   | { command: 'scanning'; revision: string }
   | { command: 'progress'; message: string; percent: number | null }
   | { command: 'result'; result: ScanResult }
@@ -53,7 +54,7 @@ type Candidates = { github_repository: string | null; lookback_days: number; req
   complete: boolean; commits: Candidate[] };
 type Probability = { reproduction_h5: string; horizon_days: number; labels_used: number; product_files: number; excluded_files: number;
   repository_rate: { estimate: number; interval90: [number, number]; past_quarter_rates: number[]; missed_fix_rate: number };
-  official_risk_score_enabled: boolean; risk_score: { enabled: boolean; pilot_repos?: number; reason?: string };
+  official_risk_score_enabled: boolean; risk_score: { enabled: boolean; policy: string; pilot_repos?: number; reason?: string };
   files: Array<{ path: string; churn: number | null; probability: number; interval90: [number, number]; risk_score: number | null }> };
 type LabelMessage =
   | { command: 'bugfixCandidates'; scanId: string; candidates: Candidates }
@@ -322,7 +323,7 @@ export function ConnectedApp() {
             {probability && <>
               <p className="text-xs"><span className="badge badge-blue">{'VALIDATED ON HOLDOUT v5'}</span>{probability.reproduction_h5 !== 'passed' && <span className="badge badge-yellow">{'Awaiting reproduction on team machine'}</span>} {`Share of this repository's files expected to get a bug fix within ${probability.horizon_days} days:`} <b>{pct(probability.repository_rate.estimate)}</b> ({'90% interval'}: {pct(probability.repository_rate.interval90[0])} – {pct(probability.repository_rate.interval90[1])}).
                 {'Rates in the last 4 quarters'}: {probability.repository_rate.past_quarter_rates.map(pct).join(' · ')}. {'Share of bug fixes not saying "fix"'}: {pct(probability.repository_rate.missed_fix_rate)}.</p>
-              <p className="text-xs text-slate-400">{`On 13 unseen repositories the probabilities matched reality (ECE 0.018) and the 90% interval contained the true rate in all 13. It is still an estimate, not a diagnosis; the interval is wide because a repository's defect rate varies a lot between quarters. ${probability.official_risk_score_enabled ? `This is the official risk_score: the real-user pilot passed on ${probability.risk_score.pilot_repos} team repositories.` : 'Not an official risk_score yet: the real-user pilot has not passed.'} ${probability.excluded_files} test/docs/script files are excluded.`}</p>
+              <p className="text-xs text-slate-400">{`On 13 unseen repositories the probabilities matched reality (ECE 0.018) and the 90% interval contained the true rate in all 13. It is still an estimate, not a diagnosis; the interval is wide because a repository's defect rate varies a lot between quarters. ${probability.official_risk_score_enabled ? `This is the official risk_score: the real-user pilot passed on ${probability.risk_score.pilot_repos} ${probability.risk_score.policy.endsWith('+A1') ? 'public repositories labeled by team members in research mode (pilot amendment A1)' : 'team repositories'}.` : 'Not an official risk_score yet: the real-user pilot has not passed.'} ${probability.excluded_files} test/docs/script files are excluded.`}</p>
               <table className="gira-table w-full"><thead><tr><th>File</th><th>Churn</th><th>{'Probability'}</th><th>{'90% interval'}</th></tr></thead>
                 <tbody>{probability.files.map(f => <tr key={f.path}><td className="font-mono text-xs">{f.path}</td><td>{metric(f.churn)}</td>
                   <td><b>{pct(f.probability)}</b></td><td className="text-slate-400">{pct(f.interval90[0])} – {pct(f.interval90[1])}</td></tr>)}</tbody></table></>}

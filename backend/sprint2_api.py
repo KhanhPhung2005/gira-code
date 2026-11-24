@@ -52,8 +52,11 @@ def persistent_session_token(repository):
 def create_app(repository: Path, token: str, database: Path | None = None,
                config: ExtractionConfig | None = None, pilot_model: Path | None = None,
                *, github: bool = True, label_checker=None, probability_mode: str = 'on',
-               risk_score_enablement: Path | None = None):
+               risk_score_enablement: Path | None = None, research_labeling: bool = False):
     repository = Path(repository).resolve()
+    # Pilot amendment A1: research labels (no push permission) must never feed an official risk_score.
+    if research_labeling and risk_score_enablement is not None:
+        raise ValueError('--research-labeling cannot be combined with --risk-score-enablement')
     # FR-07: official risk_score only with a verified pilot PASS manifest; an invalid manifest stops startup.
     from backend.risk_scoring import load_enablement
     risk_enablement = load_enablement(risk_score_enablement) if risk_score_enablement is not None else None
@@ -110,7 +113,10 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     def health(request: Request):
         return dict(status='ready', api_version=request.url.path.split('/api/')[1].split('/')[0],
                     engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA,
-                    pilot_model_enabled=pilot_scorer is not None)
+                    pilot_model_enabled=pilot_scorer is not None,
+                    # What the dashboard really runs: v5 probability and the pinned rank_v6 ML ranking.
+                    defect_probability=probability_mode, ml_ranking='experimental',
+                    labeling_mode='research' if research_labeling else 'push')
 
     @app.get('/api/v1/repository')
     @app.get('/api/v2/repository')
@@ -288,7 +294,11 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     from backend.scoring_routes import register_scoring_routes
     register_scoring_routes(app, store, repository_id, pilot_scorer)
     from backend.label_routes import register_label_routes
-    register_label_routes(app, store, repository, repository_id, config, label_checker, probability_mode, risk_enablement)
+    if research_labeling and label_checker is None:
+        from backend.research_labeling import ResearchLabelChecker
+        label_checker = ResearchLabelChecker()
+    register_label_routes(app, store, repository, repository_id, config, label_checker, probability_mode, risk_enablement,
+                          labeling_mode='research' if research_labeling else 'push')
     return app
 
 
@@ -303,13 +313,18 @@ def main():
                         help='Explicit path to a trusted local pilot .joblib artifact')
     parser.add_argument('--defect-probability', choices=('off', 'on'), default='on',
                         help='v5 defect probability from user-confirmed bug-fix labels (passed holdout v5); off hides it')
+    parser.add_argument('--research-labeling', action='store_true',
+                        help='Pilot amendment A1 only: label public repositories without push permission (recorded as research)')
     parser.add_argument('--risk-score-enablement', type=Path,
                         help='PASS manifest from the real-user pilot (risk_score_enablement.json); fills official risk_score')
     args = parser.parse_args()
     config = ExtractionConfig.model_validate_json(args.config.read_text(encoding='utf-8')) if args.config else ExtractionConfig()
     app = create_app(args.repository, persistent_session_token(args.repository), args.database,
                      config, args.pilot_model, probability_mode=args.defect_probability,
-                     risk_score_enablement=args.risk_score_enablement)
+                     risk_score_enablement=args.risk_score_enablement, research_labeling=args.research_labeling)
+    if args.research_labeling:
+        print('WARNING: research labeling mode (pilot amendment A1). Labels need no push permission and are recorded '
+              'as "research". Use only for the risk_score pilot on public repositories.', flush=True)
     uvicorn.run(app, host='127.0.0.1', port=args.port)
 
 
