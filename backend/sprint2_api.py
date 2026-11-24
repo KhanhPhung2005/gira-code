@@ -116,7 +116,10 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                     pilot_model_enabled=pilot_scorer is not None,
                     # What the dashboard really runs: v5 probability and the pinned rank_v6 ML ranking.
                     defect_probability=probability_mode, ml_ranking='experimental',
-                    labeling_mode='research' if research_labeling else 'push')
+                    labeling_mode='research' if research_labeling else 'push',
+                    # FR-07: official risk_score only with a verified pilot PASS manifest.
+                    official_risk_score=risk_enablement is not None,
+                    risk_score_policy=risk_enablement.metadata()['policy'] if risk_enablement is not None else None)
 
     @app.get('/api/v1/repository')
     @app.get('/api/v2/repository')

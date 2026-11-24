@@ -36,7 +36,8 @@ type HostMessage =
   | { command: 'repository'; status: RepositoryState['status']; workspacePath?: string; endpoint?: string;
       rootPath?: string; branch?: string | null; fullCommitHash?: string; shallow?: boolean;
       configuration?: RepositoryState['configuration']; warnings?: RepositoryState['warnings']; pilotModelEnabled?: boolean;
-      probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean }
+      probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean; riskScoreEnabled?: boolean | null;
+      riskScorePolicy?: string | null }
   | { command: 'scanning'; revision: string }
   | { command: 'configuredRevision'; revision: string }
   | { command: 'progress'; message: string; percent: number | null }

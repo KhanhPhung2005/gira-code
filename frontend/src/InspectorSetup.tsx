@@ -5,6 +5,7 @@ export type RepositoryState = {
   workspacePath?: string; endpoint?: string; rootPath?: string; branch?: string | null;
   fullCommitHash?: string; shallow?: boolean; pilotModelEnabled?: boolean;
   probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean;
+  riskScoreEnabled?: boolean | null; riskScorePolicy?: string | null;
   configuration?: { exclusions?: string[]; max_files?: number; max_commits?: number; function_policy?: string };
   warnings?: Array<{ code?: string; message: string; file_path?: string | null; next_action?: string | null }>;
 };
@@ -91,7 +92,7 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
             <div className="flex items-center justify-between border border-[#272d36] bg-[#1b1f25] px-3 py-2"><span className="flex items-center gap-2"><FolderGit2 className="h-4 w-4 text-sky-400" />Git history + Python AST</span><span className="text-[10px] text-slate-400">{ready ? 'READY' : 'WAITING FOR BE'}</span></div>
             <div className="flex items-center justify-between border border-[#272d36] bg-[#1b1f25] px-3 py-2"><span className="flex items-center gap-2"><Cpu className="h-4 w-4 text-sky-400" />Defect probability v5</span><span className="text-[10px] text-emerald-300">{repository?.probabilityEnabled == null ? '—' : repository.probabilityEnabled ? 'ON' : 'OFF'}</span></div>
             <div className="flex items-center justify-between border border-[#272d36] bg-[#1b1f25] px-3 py-2"><span className="flex items-center gap-2"><Cpu className="h-4 w-4 text-sky-400" />ML ranking rank_v6</span><span className="text-[10px] text-amber-300">{repository?.mlRankingAvailable ? 'EXPERIMENTAL · toggle in report' : '—'}</span></div>
-            <div className="flex items-center justify-between border border-[#272d36] bg-[#1b1f25] px-3 py-2"><span className="flex items-center gap-2"><Cpu className="h-4 w-4 text-sky-400" />Risk score (FR-07)</span><span className="text-[10px] text-slate-400">{'PENDING PILOT'}</span></div>
+            <div className="flex items-center justify-between border border-[#272d36] bg-[#1b1f25] px-3 py-2"><span className="flex items-center gap-2"><Cpu className="h-4 w-4 text-sky-400" />Risk score (FR-07)</span><span className={repository?.riskScoreEnabled ? 'text-[10px] text-emerald-300' : 'text-[10px] text-slate-400'}>{repository?.riskScoreEnabled == null ? '—' : repository.riskScoreEnabled ? (repository.riskScorePolicy?.endsWith('+A1') ? 'OFFICIAL · pilot A1' : 'OFFICIAL') : 'PENDING PILOT'}</span></div>
           </div>
         </section>
         <section className={card}>

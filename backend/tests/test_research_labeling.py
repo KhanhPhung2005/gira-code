@@ -121,3 +121,30 @@ def test_research_mode_cannot_be_combined_with_an_official_risk_score(tmp_path):
         create_app(tmp_path / "repo", "t", tmp_path / "db.sqlite3", research_labeling=True,
                    risk_score_enablement=_pass_manifest(tmp_path / "pilot"))
 
+
+def test_research_labels_never_count_in_a_normally_started_service(research_service, tmp_path):
+    """A1 section 6: restarting the same repository without --research-labeling (even with a PASS manifest)
+    must not compute a probability or an official risk_score from the research labels left in the database."""
+    client, url = research_service
+    for c in client.get(url + "/bugfix-candidates").json()["commits"]:
+        assert client.put(f"/api/v1/repository/bugfix-labels/{c['commit']}", json={"label": "not_bugfix"},
+                          headers={"X-GitHub-Token": TOKEN}).status_code == 200
+    assert client.get(url + "/bugfix-candidates").json()["complete"] is True
+    client.__exit__(None, None, None)  # one service per database: stop the research service first
+    repo = tmp_path / "repo"
+    app = create_app(repo, "test-token", tmp_path / "db.sqlite3", risk_score_enablement=_pass_manifest(tmp_path / "pilot"))
+    with TestClient(app, headers={"Authorization": "Bearer test-token"}) as push:
+        health = push.get("/api/v1/health").json()
+        assert health["labeling_mode"] == "push" and health["official_risk_score"] is True
+        assert health["risk_score_policy"] == "risk-score-v5-pilot-2026-11-19"
+        candidates = push.get(url + "/bugfix-candidates").json()
+        assert candidates["labeled"] == 0 and all(c["label"] is None for c in candidates["commits"])
+        refused = push.get(url + "/defect-probability")
+        assert refused.status_code == 409 and refused.json()["error"]["code"] == "LABELS_INSUFFICIENT"
+    client.__enter__()  # the fixture stops it again
+
+
+def test_health_reports_risk_score_off_without_a_manifest(research_service):
+    client, _ = research_service
+    health = client.get("/api/v1/health").json()
+    assert health["official_risk_score"] is False and health["risk_score_policy"] is None

@@ -55,6 +55,14 @@ def register_label_routes(app, store, repository, repository_id, config, checker
             raise LabelError("REPO_REMOTE_UNSUPPORTED", "Labeling needs a github.com 'origin' remote to verify permission.", 409)
         return name, checker.check(name, request.headers.get("x-github-token", ""))
 
+    def usable_labels():
+        # A1 §6: research labels (no push permission) never count outside research mode, so a normally started
+        # service, with or without --risk-score-enablement, computes nothing from them.
+        labels = store.labels(repository_id)
+        if labeling_mode == "research":
+            return labels
+        return {sha: row for sha, row in labels.items() if row["permission"] != "research"}
+
     def completed(scan_id):
         row = store.get(scan_id, repository_id)
         if row is None:
@@ -93,7 +101,7 @@ def register_label_routes(app, store, repository, repository_id, config, checker
         def run():
             report = completed(scan_id)
             _, files, _, keyword, sample = candidates(reader(), report, params)
-            labels = store.labels(repository_id)
+            labels = usable_labels()
             rows = [public_candidate(c, files, labels) for c in keyword + sample]
             done = sum(r["label"] is not None for r in rows)
             return {"scan_id": scan_id, "full_commit_hash": report["full_commit_hash"], "github_repository": slug(),
@@ -121,7 +129,7 @@ def register_label_routes(app, store, repository, repository_id, config, checker
     def probability(scan_id: str):
         def run():
             report = completed(scan_id)
-            labels = store.labels(repository_id)
+            labels = usable_labels()
             result = defect_probability(reader(), report, labels, params)  # raises LABELS_INSUFFICIENT first
             if probability_mode != "on":
                 raise LabelError("PROBABILITY_DISABLED", "Defect probability is turned off for this service.", 409)
