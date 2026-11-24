@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { ScanResult } from './stub';
+import { byReviewTier, fileContextText, tierText, type FileContext } from './fileContext';
 
 type Finding = { rule_id: string; severity: 'error' | 'warning'; start_line: number; end_line: number; message: string };
-type Bundle = { content: string; items: Finding[] };
+type Bundle = { path: string; content: string; items: Finding[] };
 type Access = { endpoint: string; token: string; root?: vscode.Uri };
 
 export function sameSnapshotText(a: string, b: string): boolean {
@@ -18,6 +19,8 @@ export class CodeWarnings implements vscode.Disposable {
   private stale = new Set<string>();
   private cache = new Map<string, Promise<Bundle>>();
   private snapshots = new Map<string, { path: string; content: string }>();
+  // File-level ranking context of the current scan (review tier, churn rank, experimental ML rank).
+  private contexts = new Map<string, FileContext>();
   private diagnostics = vscode.languages.createDiagnosticCollection('gira');
   private warning = vscode.window.createTextEditorDecorationType({ isWholeLine: true,
     backgroundColor: 'rgba(255, 191, 0, 0.14)', overviewRulerColor: '#d29922' });
@@ -60,9 +63,16 @@ export class CodeWarnings implements vscode.Disposable {
   }
 
   setReport(report: ScanResult | undefined, access?: Access): void {
-    this.generation++; this.report = report; this.access = access;
+    this.generation++; this.report = report; this.access = access; this.contexts = new Map();
     this.cache.clear(); this.stale.clear(); this.snapshots.clear(); this.diagnostics.clear();
     for (const e of vscode.window.visibleTextEditors) { this.clear(e); void this.refresh(e); }
+  }
+
+  /** Rankings arrive after the scan; they only apply to the scan they were computed for. */
+  setRanking(scanId: string, contexts: Map<string, FileContext>): void {
+    if (this.report?.scan_id !== scanId) { return; }
+    this.contexts = contexts;
+    for (const e of vscode.window.visibleTextEditors) { void this.refresh(e); }
   }
 
   private clear(editor: vscode.TextEditor): void {
@@ -103,7 +113,7 @@ export class CodeWarnings implements vscode.Disposable {
               f.start_line < 1 || f.end_line < f.start_line || f.end_line > lines ||
               typeof f.message !== 'string' || f.message.length > 5000) { throw new Error('GIRA: Invalid finding location.'); }
         }
-        return { content: source.content, items: findings.items as Finding[] };
+        return { path: relative, content: source.content, items: findings.items as Finding[] };
       } finally { clearTimeout(timer); }
     })();
     this.cache.set(relative, request);
@@ -113,16 +123,18 @@ export class CodeWarnings implements vscode.Disposable {
   private apply(editor: vscode.TextEditor, bundle: Bundle): void {
     if (editor.document.isClosed) { return; }
     if (!sameSnapshotText(editor.document.getText(), bundle.content)) { this.clear(editor); this.diagnostics.delete(editor.document.uri); return; }
+    const context = fileContextText(this.contexts.get(bundle.path));
+    const text = (f: Finding) => context ? `${f.message}\n${context}` : f.message;
     const markers = bundle.items.map(f => ({ finding: f, range: new vscode.Range(f.start_line - 1, 0,
       f.end_line - 1, editor.document.lineAt(f.end_line - 1).text.length) }));
     for (const severity of ['warning', 'error'] as const) {
       editor.setDecorations(severity === 'warning' ? this.warning : this.error, markers.filter(m => m.finding.severity === severity).map(m => {
-        const hover = new vscode.MarkdownString(); hover.appendText(m.finding.message);
+        const hover = new vscode.MarkdownString(); hover.appendText(text(m.finding));
         return { range: m.range, hoverMessage: hover };
       }));
     }
     this.diagnostics.set(editor.document.uri, markers.map(m => {
-      const d = new vscode.Diagnostic(m.range, m.finding.message,
+      const d = new vscode.Diagnostic(m.range, text(m.finding),
         m.finding.severity === 'error' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
       d.source = 'GIRA'; d.code = m.finding.rule_id; return d;
     }));
@@ -153,8 +165,11 @@ export class CodeWarnings implements vscode.Disposable {
     const report = this.report, generation = this.generation;
     if (!report || !this.access) { void vscode.window.showInformationMessage('GIRA: Run a real scan before reviewing code warnings.'); return; }
     if (!relative) {
-      const pick = await vscode.window.showQuickPick(report.files.map(f => ({ label: f.path,
-        description: f.function_analysis_status === 'failed' ? 'Python analysis failed' : `${f.function_count ?? 0} functions` })), { title: 'GIRA: Select a file to review warnings at the snapshot' });
+      // Review tier 1 first when rankings are known; otherwise the scan order.
+      const pick = await vscode.window.showQuickPick(byReviewTier(report.files, this.contexts).map(f => ({ label: f.path,
+        description: [tierText(this.contexts.get(f.path)),
+          f.function_analysis_status === 'failed' ? 'Python analysis failed' : `${f.function_count ?? 0} functions`].filter(Boolean).join(' · ') })),
+        { title: 'GIRA: Select a file to review warnings at the snapshot (Tier 1 = churn + ML agree, file-level)' });
       if (!pick || generation !== this.generation) { return; } relative = pick.label;
     }
     if (!report.files.some(f => f.path === relative)) { return; }

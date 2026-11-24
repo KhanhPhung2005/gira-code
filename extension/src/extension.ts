@@ -8,6 +8,7 @@ import { GiraSidebarProvider } from './sidebar';
 import { GiraStatusBar } from './status';
 import { AnnotationController } from './editorAnnotations';
 import { CodeWarnings } from './codeWarnings';
+import { fileContexts } from './fileContext';
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('GIRA');
@@ -218,6 +219,7 @@ export function activate(context: vscode.ExtensionContext): void {
           scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
         }, result.scan_id, result.files.map(file => file.path));
         mlState = reviewPriority || mlRanking ? 'ranking' : pilotScores ? 'pilot' : 'off';
+        if (!stub) { codeWarnings?.setRanking(result.scan_id, fileContexts(reviewPriority, mlRanking)); }
         sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
           functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
         DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores, review_priority: reviewPriority, ml_ranking: mlRanking,
