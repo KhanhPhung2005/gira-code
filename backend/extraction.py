@@ -53,7 +53,7 @@ class GitReader:
         self.deadline = time.monotonic() + config.timeout_seconds
         self.snapshot = None
 
-    def run(self, *args: str, max_bytes=32 * 1024 * 1024) -> bytes:
+    def run(self, *args: str, max_bytes=32 * 1024 * 1024, stdin: bytes | None = None) -> bytes:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise ExtractionError('SCAN_TIMEOUT', 'Extraction exceeded its time budget.')
@@ -80,7 +80,8 @@ class GitReader:
         # Spool output rather than loading an unbounded process pipe into memory.
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             try:
-                result = subprocess.run(command, stdout=stdout, stderr=stderr, env=env, timeout=remaining)
+                result = subprocess.run(command, stdout=stdout, stderr=stderr, env=env, timeout=remaining,
+                                        input=stdin)
             except subprocess.TimeoutExpired as exc:
                 raise ExtractionError('SCAN_TIMEOUT', 'Git exceeded the extraction time budget.') from exc
             except OSError as exc:

@@ -65,10 +65,10 @@ Mỗi test case gồm: **Bước làm**, **Kết quả mong đợi**, **Ảnh c�
 
 **Mong đợi**
 - Trạng thái kết nối hiện **Connected** hoặc **READY**, kèm Branch HEAD và HEAD SHA.
-- Ba dòng trạng thái:
+- Hai dòng trạng thái:
   - **Defect probability v5: ON**
   - **ML ranking rank_v6: EXPERIMENTAL · toggle in report**
-  - **Risk score (FR-07): PENDING PILOT**
+- **Không** có dòng nào về Risk score (đã ẩn, xem TC_ACC_16).
 - Sidebar hiện **Churn (official) + ML rank_v6 (experimental)**.
 
 📸 `TC_ACC_01_setup.png`. **Che token** nếu nó lộ trên ảnh.
@@ -169,9 +169,9 @@ Mỗi test case gồm: **Bước làm**, **Kết quả mong đợi**, **Ảnh c�
 2. Lưu file vào `D:\CAPSTONE\acceptance_2026-11\gira_report.csv`, rồi mở bằng Excel.
 
 **Mong đợi**
-- File có cột `ml_rank`, `ml_top20`, `ml_score`, `ml_ranking_model`, `risk_score`.
+- File có cột `ml_rank`, `ml_top20`, `ml_score`, `ml_ranking_model`, `review_tier`, `code_health`, `hotspot`. **Không** có cột `risk_score`.
 - Số dòng bằng số file trong report.
-- Cột `risk_score` **để trống**, vì FR-07 chưa bật. Đây là kết quả **đúng**.
+- `risk_score` đã bị ẩn khỏi CSV vì pilot A1 FAIL. Đây là kết quả **đúng**.
 - Không có token hay email trong file.
 
 📸 `TC_ACC_09_csv_excel.png`. Lưu luôn file CSV vào thư mục bằng chứng.
@@ -228,7 +228,7 @@ Mỗi test case gồm: **Bước làm**, **Kết quả mong đợi**, **Ảnh c�
   - thẻ hiện **VALIDATED ON HOLDOUT v5** và badge vàng **NOT CALIBRATED IN HUMAN-LABEL PILOT A1**;
   - tỷ lệ của repo kèm **khoảng 90%**;
   - bảng xác suất từng file, file churn cao có xác suất cao hơn;
-  - đoạn mô tả nêu cả kết quả holdout v5 (ECE 0.018) lẫn pilot A1 (ECE 0.155) và dòng *"Not an official risk_score: the real-user pilot (amendment A1) did not pass."*
+  - đoạn mô tả nêu cả kết quả holdout v5 (ECE 0.018) lẫn pilot A1 (ECE 0.155); **không** có câu hay badge nào nhắc đến risk score
 
 📸 `TC_ACC_13a_insufficient.png`, `TC_ACC_13b_probability.png`.
 
@@ -256,6 +256,23 @@ Mỗi test case gồm: **Bước làm**, **Kết quả mong đợi**, **Ảnh c�
 
 📸 `TC_ACC_15_bad_token.png`.
 
+### TC_ACC_16: Code Health và hotspot (thay cho risk_score)
+**Bước làm**
+1. Scan repo từ dashboard (backend đã khởi động lại với code mới).
+2. Ở tab **Analysis result**, xem cột **Code health** và badge **Code health (rule-based): N hotspots**.
+3. Bấm **Order by → Hotspots (churn + code health)**.
+4. Bấm **Inspect** ở một file có điểm dưới 8.
+5. Xuất CSV.
+
+**Mong đợi**
+- Mỗi file Python có điểm từ 1,0 đến 10,0. Màu xanh là healthy (≥ 8), vàng là warning (4 đến dưới 8), đỏ là alert (< 4).
+- File hotspot ghi `· Hotspot` và đứng đầu khi sắp theo Hotspots. Hotspot là file nằm trong top 20% churn và có điểm dưới 8.
+- Đoạn giải thích ghi rõ điểm theo quy tắc (`code-health-rules-v1`), **không phải xác suất lỗi** và chưa được kiểm chứng.
+- Màn hình Inspect liệt kê lý do bị trừ điểm, ví dụ `parse (line 12): complexity 18 ≥ 15 (−2)`.
+- CSV có schema `gira-report-csv-v4`, có các cột `code_health`, `code_health_level`, `hotspot` và `code_health_policy`. Không có cột `risk_score`.
+
+📸 `TC_ACC_16_code_health.png`.
+
 ---
 
 ## Phần 2. Bảng tổng hợp kết quả
@@ -280,6 +297,7 @@ Mỗi test case gồm: **Bước làm**, **Kết quả mong đợi**, **Ảnh c�
 | TC_ACC_13 | Xác suất v5 | FR-19 | | | 13a, 13b |
 | TC_ACC_14 | Backend tắt | NFR | | | 14a, 14b |
 | TC_ACC_15 | Sai token | NFR-08 | | | 15 |
+| TC_ACC_16 | Code Health, hotspot | FR-08, FR-17 | | | 16 |
 
 **Khi một case bị Fail**, ghi đủ 4 thông tin:
 1. bước nào hỏng;

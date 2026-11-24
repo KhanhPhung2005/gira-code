@@ -46,21 +46,21 @@ test('export has BOM, fixed header and the same column count on every row', () =
   assert.equal(text.charCodeAt(0), 0xfeff);
   const rows = parse(text.slice(1));
   assert.deepEqual(rows[0], [...CSV_COLUMNS]);
+  assert.ok(!CSV_COLUMNS.includes('risk_score'));
   assert.ok(rows.every(r => r.length === CSV_COLUMNS.length));
   // 2 files + 1 file warning + 2 functions + 1 report warning
   assert.equal(rows.length - 1, 6);
 });
 
-test('rows carry scan identity, versions and policies, and keep risk_score empty', () => {
+test('rows carry scan identity, versions and policies; risk_score is not exported', () => {
   const rows = parse(buildCsv(result).slice(1));
   const col = name => CSV_COLUMNS.indexOf(name);
   for (const r of rows.slice(1)) {
     assert.equal(r[col('full_commit_hash')], sha);
     assert.equal(r[col('history_policy')], 'first-parent-rename50-scoped-clock-v2');
-    assert.equal(r[col('csv_schema')], 'gira-report-csv-v3');
+    assert.equal(r[col('csv_schema')], 'gira-report-csv-v4');
     assert.equal(r[col('file_priority_policy')], 'within_repo_top20_log_churn_v3');
     assert.equal(r[col('function_priority_policy')], 'function-complexity-percentile-v1');
-    assert.equal(r[col('risk_score')], '');
     assert.equal(r[col('data_source')], 'git');
   }
 });

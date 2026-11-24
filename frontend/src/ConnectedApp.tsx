@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, Bug, Download, FileCode2, RefreshCw, XCircle } from 'lucide-react';
 import { InspectorSetup, type RepositoryState } from './InspectorSetup';
-import { type FilePriority, FUNCTION_TOP, functionPriorityText, reasonSummary, reviewTier, reviewTierText, warningText } from './explain';
+import { type FilePriority, FUNCTION_TOP, functionPriorityText, reasonSummary, reviewTier, reviewTierText, warningText, healthFindingText, type CodeHealth } from './explain';
 
 type FileRow = {
   path: string; added_lines: number | null; deleted_lines: number | null;
@@ -20,7 +20,7 @@ type ScanResult = { scan_id: string; revision: string; full_commit_hash: string;
   files: FileRow[]; functions?: FunctionRow[];
   warnings: Array<{ code?: string; message: string; file_path?: string | null; next_action?: string | null }>;
   pilot_scores?: Record<string, number>; review_priority?: Record<string, FilePriority>;
-  ml_ranking?: MlRanking; demo?: boolean; workspace_path?: string };
+  ml_ranking?: MlRanking; code_health?: CodeHealth; demo?: boolean; workspace_path?: string };
 type MlFeature = 'churn' | 'executable_loc' | 'commits_365d';
 type MlRanking = { model: string; flagged: number; total: number; unscored: string[];
   evidence: { recall_at_20pct: number; churn_recall_at_20pct: number; delta_ci95: [number, number]; verdict: string };
@@ -73,7 +73,7 @@ const metric = (value: number | null | undefined) => value == null ? '—' : val
 
 export function ConnectedApp() {
   const [tab, setTab] = useState<'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'labels'>('setup');
-  const [rankingMode, setRankingMode] = useState<'churn' | 'ml' | 'tier'>('churn');  // churn stays the official default
+  const [rankingMode, setRankingMode] = useState<'churn' | 'ml' | 'tier' | 'hotspot'>('churn');  // churn stays the official default
   const [workspace, setWorkspace] = useState('');
   const [revision, setRevision] = useState('HEAD');
   const [scanning, setScanning] = useState(false);
@@ -183,7 +183,15 @@ export function ConnectedApp() {
   const tierOf = (path: string) => hasTiers ? reviewTier(priority![path]?.top, ml!.files[path]?.top) : null;
   const byTier = rankingMode === 'tier' && hasTiers;
   const tierCount = (tier: number) => hasTiers ? files.filter(file => tierOf(file.path) === tier).length : 0;
-  const rankedFiles = byTier
+  const health = result?.code_health;
+  const byHotspot = rankingMode === 'hotspot' && !!health;
+  // Hotspots first (official churn order among them), then the rest by health, worst first.
+  const hotspotKey = (path: string) => health?.files[path]?.hotspot ? 0 : health?.files[path] ? 1 : 2;
+  const rankedFiles = byHotspot
+    ? [...files].sort((a, b) => hotspotKey(a.path) - hotspotKey(b.path) ||
+        (hotspotKey(a.path) === 0 ? (priority?.[a.path]?.rank ?? Infinity) - (priority?.[b.path]?.rank ?? Infinity)
+          : (health!.files[a.path]?.score ?? 11) - (health!.files[b.path]?.score ?? 11)) || a.path.localeCompare(b.path))
+    : byTier
     ? [...files].sort((a, b) => (tierOf(a.path) ?? 4) - (tierOf(b.path) ?? 4) ||
         (priority![a.path]?.rank ?? Infinity) - (priority![b.path]?.rank ?? Infinity) || a.path.localeCompare(b.path))
     : byMl
@@ -244,11 +252,10 @@ export function ConnectedApp() {
               <button className="btn-secondary text-xs" onClick={() => setTab('setup')}><RefreshCw className="w-3 h-3" /> {'Rescan'}</button></div></div>
             {exportStatus && <p className={`text-xs break-all ${exportStatus.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{exportStatus.text}</p>}
             <div className="flex flex-wrap gap-2 text-xs"><span className="badge badge-blue">{result.demo ? 'SAMPLE DATA' : 'REAL GIT'}</span>
-              {probability?.official_risk_score_enabled ? <span className="badge badge-blue">{'Official risk score (pilot passed)'}</span>
-                : <span className="badge badge-yellow">{'No official risk score'}</span>}
               {hasPilot && <span className="badge badge-yellow">{'Unvalidated ML pilot'}</span>}
               {priority && <span className="badge badge-blue">{`Review priority (holdout v6): ${priorityCount} files in top 20%`}</span>}
               {ml && <span className="badge badge-yellow">{`ML ranking available (experimental): ${ml.flagged} files in ML top 20%`}</span>}
+              {health && <span className={health.hotspots ? 'badge badge-yellow' : 'badge badge-blue'}>{`Code health (rule-based): ${health.hotspot_policy ? `${health.hotspots} hotspots` : 'hotspots need full history'}`}</span>}
               {hasTiers && <span className="badge badge-yellow">{`Review tiers: ${tierCount(1)} files where churn + ML agree · ${tierCount(2)} flagged by one`}</span>}</div>
             <p className="font-mono text-xs break-all">Commit: {result.full_commit_hash}</p>
             <p className="text-xs text-slate-400">Revision: {result.revision} · Schema: {result.feature_schema_version ?? 'Git prototype'} · {`${files.length} files · ${functions.length} functions · ${metric(totalChurn)} churn lines`}</p>
@@ -258,15 +265,17 @@ export function ConnectedApp() {
             {result.warnings.map((warning, index) => <p key={index} className="text-xs text-amber-200 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{warning.file_path ? `${warning.file_path}: ` : ''}{warning.message}</p>)}
           </section>
           <section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-1 flex gap-2"><FileCode2 className="w-4 h-4 text-sky-400" /> {'File review priority'} <span className="badge badge-blue">{'Churn statistics · validated on holdout'}</span></h3>
-            {ml && <div className="flex flex-wrap items-center gap-2 text-xs mb-2"><span className="text-slate-400">{'Order by:'}</span>
+            {(ml || health) && <div className="flex flex-wrap items-center gap-2 text-xs mb-2"><span className="text-slate-400">{'Order by:'}</span>
               <button className={rankingMode === 'churn' ? 'badge badge-blue' : 'btn-secondary text-xs'} onClick={() => setRankingMode('churn')}>{'Churn (official)'}</button>
-              <button className={rankingMode === 'ml' ? 'badge badge-yellow' : 'btn-secondary text-xs'} onClick={() => setRankingMode('ml')}>{'ML rank_v6 (experimental)'}</button>
-              {hasTiers && <button className={rankingMode === 'tier' ? 'badge badge-yellow' : 'btn-secondary text-xs'} onClick={() => setRankingMode('tier')}>{'Review tiers (churn + ML)'}</button>}</div>}
+              {ml && <button className={rankingMode === 'ml' ? 'badge badge-yellow' : 'btn-secondary text-xs'} onClick={() => setRankingMode('ml')}>{'ML rank_v6 (experimental)'}</button>}
+              {hasTiers && <button className={rankingMode === 'tier' ? 'badge badge-yellow' : 'btn-secondary text-xs'} onClick={() => setRankingMode('tier')}>{'Review tiers (churn + ML)'}</button>}
+              {health && <button className={rankingMode === 'hotspot' ? 'badge badge-yellow' : 'btn-secondary text-xs'} onClick={() => setRankingMode('hotspot')}>{'Hotspots (churn + code health)'}</button>}</div>}
+            {byHotspot && <p className="text-xs text-amber-200 mb-2">{`Code health is a rule-based 1–10 maintainability score (code-health-rules-v1): it starts at 10 and loses points for complex, long or deeply nested functions, many parameters, large files and many complex functions. A hotspot is a file in the official churn top 20% whose health is below 8: it changes often and is hard to maintain, so refactor or review it first. Code health is not a defect probability and was not validated against bug fixes; it replaces no official ranking.`}</p>}
             {byTier && <p className="text-xs text-amber-200 mb-2">{`Review tiers combine the two rankings: Tier 1 = in both the churn top 20% and the ML top 20% (review first), Tier 2 = in only one of them, Tier 3 = in neither; inside a tier files follow the churn order. The tiers are a way to read the two rankings together, not a validated model: they were not tested on a holdout, and churn stays the official order. ${ml!.unscored.length} test/docs/script files have no tier.`}</p>}
             {byMl && <p className="text-xs text-amber-200 mb-2">{`Experimental ML order from the frozen learning-to-rank model rank_v6 (code size, commits in the last year, churn; trained on bug fixes of 20 open-source Python projects). On holdout v6 its top 20% caught ${(ml!.evidence.recall_at_20pct * 100).toFixed(1)}% of later-fixed files versus ${(ml!.evidence.churn_recall_at_20pct * 100).toFixed(1)}% for churn, but the gain is not statistically proven (95% CI ${ml!.evidence.delta_ci95[0] >= 0 ? '+' : ''}${(ml!.evidence.delta_ci95[0] * 100).toFixed(1)} to +${(ml!.evidence.delta_ci95[1] * 100).toFixed(1)} points), so churn stays the official order. ${ml!.unscored.length} test/docs/script files are not ranked by the model.`}</p>}
             <p className="text-xs text-slate-400 mb-3">{'Churn is lines added + deleted in the analyzed history; it is not a defect probability.'}
               {priority && ' The "Review priority" column marks the 20% of files with the highest churn in this repository (evaluated on holdout v6: it caught 58.6% of files with a bug fix within 90 days, versus about 20% at random). It is a suggested order, not a probability.'}</p>
-            <table className="gira-table w-full"><thead><tr><th>File</th><th>Added</th><th>Deleted</th><th>Churn</th><th>Commits</th><th>Authors</th><th>LOC</th>{priority && <th>{'Review priority'}</th>}{priority && <th>{'Reasons / warnings'}</th>}{ml && <th>{'ML rank (exp.)'}</th>}{hasTiers && <th>{'Review tier'}</th>}{byMl && <th>{'ML: main factors'}</th>}{hasPilot && <th>Pilot score</th>}<th>{'Details'}</th></tr></thead>
+            <table className="gira-table w-full"><thead><tr><th>File</th><th>Added</th><th>Deleted</th><th>Churn</th><th>Commits</th><th>Authors</th><th>LOC</th>{priority && <th>{'Review priority'}</th>}{priority && <th>{'Reasons / warnings'}</th>}{ml && <th>{'ML rank (exp.)'}</th>}{hasTiers && <th>{'Review tier'}</th>}{health && <th>{'Code health'}</th>}{byMl && <th>{'ML: main factors'}</th>}{hasPilot && <th>Pilot score</th>}<th>{'Details'}</th></tr></thead>
               <tbody>{rankedFiles.map(file => <tr key={file.path}><td className="font-mono text-xs">{file.path}</td>
                 <td>{metric(file.added_lines)}</td><td>{metric(file.deleted_lines)}</td><td>{metric(file.churn)}</td><td>{metric(file.touching_commits)}</td><td>{metric(file.contributor_count)}</td><td>{metric(file.loc)}</td>
                 {priority && <td>{priority[file.path]?.top ? <span className="badge badge-yellow">#{priority[file.path].rank} · Top 20%</span> : <span className="text-slate-500">#{priority[file.path]?.rank ?? '—'}</span>}</td>}
@@ -275,6 +284,7 @@ export function ConnectedApp() {
                 {ml && <td>{ml.files[file.path] ? (ml.files[file.path].top ? <span className="badge badge-yellow">#{ml.files[file.path].rank} · ML top 20%</span>
                   : <span className="text-slate-500">#{ml.files[file.path].rank}</span>) : <span className="text-slate-500" title="Not ranked by the model (test, docs or script file)">—</span>}</td>}
                 {hasTiers && <td>{(tier => <span className={tier === 1 ? 'badge badge-yellow' : tier === 2 ? 'badge badge-blue' : 'text-slate-500'}>{reviewTierText(tier, priority![file.path]?.top)}</span>)(tierOf(file.path))}</td>}
+                {health && <td>{health.files[file.path] ? <span className={health.files[file.path].level === 'alert' ? 'badge badge-red' : health.files[file.path].level === 'warning' ? 'badge badge-yellow' : 'badge badge-blue'}>{health.files[file.path].score.toFixed(1)}{health.files[file.path].hotspot ? ' · Hotspot' : ''}</span> : <span className="text-slate-500" title={health.unavailable[file.path] ?? 'Not scored'}>—</span>}</td>}
                 {byMl && <td className="text-[11px] max-w-[300px]">{ml!.files[file.path] ? mlWhy(ml!.files[file.path]) : <span className="text-slate-500">—</span>}</td>}
                 {hasPilot && <td>{result.pilot_scores?.[file.path]?.toFixed(3) ?? '—'}</td>}<td><button className="text-sky-300" onClick={() => inspect(file.path)}>Inspect</button></td></tr>)}</tbody></table>
             {!files.length && <p className="text-xs text-slate-400 mt-3">{'No Python files in the result.'}</p>}
@@ -299,6 +309,7 @@ export function ConnectedApp() {
             <p className="text-xs text-slate-400">{`Churn ${metric(selectedFile.churn)} · ${metric(selectedFile.touching_commits)} commits · ${metric(selectedFile.contributor_count)} authors`}</p>
             {selectedPriority && <p className="text-xs"><span className={selectedPriority.top ? 'badge badge-yellow' : 'badge badge-blue'}>{'Review priority'} #{selectedPriority.rank}/{files.length}{selectedPriority.top ? ' · Top 20%' : ''}</span> {reasonSummary(selectedPriority).join(' · ')}</p>}
             {(selectedPriority?.warnings ?? []).map(w => <p key={w.code} className="text-xs text-amber-300">{warningText(w)}</p>)}
+            {health?.files[selectedPath] && <div className="text-xs"><span className="badge badge-blue">{`Code health ${health.files[selectedPath].score.toFixed(1)}/10 · ${health.files[selectedPath].level}${health.files[selectedPath].hotspot ? ' · Hotspot' : ''} (rule-based, not a probability)`}</span>{health.files[selectedPath].findings.map(f => <p key={f.rule_id} className="text-amber-200">{healthFindingText(f)}</p>)}</div>}
             {Object.entries(selectedFile.missing_flags ?? {}).map(([name, reason]) => <p key={name} className="text-xs text-amber-300">{name}: {reason}</p>)}
           </section><section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-2">{'Functions in this file'}</h3>
             <table className="gira-table"><thead><tr><th>{'Function'}</th><th>{'Lines'}</th><th>Complexity</th><th>{'Priority (rule)'}</th><th>Editor</th></tr></thead><tbody>{selectedFunctions.map((fn, index) => <tr key={`${fn.qualified_name}:${index}`}><td>{fn.qualified_name}</td><td>{fn.start_line}–{fn.end_line}</td><td>{metric(fn.raw_complexity)}</td><td>{functionPriorityText(fn.priority_percentile)}</td><td><button className="text-sky-300" onClick={() => openFile(fn.file_path, fn.start_line)}>{'Open'}</button></td></tr>)}</tbody></table>
@@ -345,7 +356,7 @@ export function ConnectedApp() {
             {probability && <>
               <p className="text-xs"><span className="badge badge-blue">{'VALIDATED ON HOLDOUT v5'}</span><span className="badge badge-yellow">{'NOT CALIBRATED IN HUMAN-LABEL PILOT A1'}</span>{probability.reproduction_h5 !== 'passed' && <span className="badge badge-yellow">{'Awaiting reproduction on team machine'}</span>} {`Share of this repository's files expected to get a bug fix within ${probability.horizon_days} days:`} <b>{pct(probability.repository_rate.estimate)}</b> ({'90% interval'}: {pct(probability.repository_rate.interval90[0])} – {pct(probability.repository_rate.interval90[1])}).
                 {'Rates in the last 4 quarters'}: {probability.repository_rate.past_quarter_rates.map(pct).join(' · ')}. {'Share of bug fixes not saying "fix"'}: {pct(probability.repository_rate.missed_fix_rate)}.</p>
-              <p className="text-xs text-slate-400">{`With automatic bug-fix labels on 13 unseen repositories (holdout v5) the probabilities matched reality (ECE 0.018) and the 90% interval contained the true rate in all 13. With human labels on 4 public repositories (pilot amendment A1, November 2026) they did not: ECE 0.155, and in one repository 44% of files needed a fix while the estimate was 5%. Treat these numbers as rough estimates, not a diagnosis; the interval is wide because a repository's defect rate varies a lot between quarters. ${probability.official_risk_score_enabled ? `This is the official risk_score: the real-user pilot passed on ${probability.risk_score.pilot_repos} ${probability.risk_score.policy.endsWith('+A1') ? 'public repositories labeled by team members in research mode (pilot amendment A1)' : 'team repositories'}.` : 'Not an official risk_score: the real-user pilot (amendment A1) did not pass.'} ${probability.excluded_files} test/docs/script files are excluded.`}</p>
+              <p className="text-xs text-slate-400">{`With automatic bug-fix labels on 13 unseen repositories (holdout v5) the probabilities matched reality (ECE 0.018) and the 90% interval contained the true rate in all 13. With human labels on 4 public repositories (pilot amendment A1, November 2026) they did not: ECE 0.155, and in one repository 44% of files needed a fix while the estimate was 5%. Treat these numbers as rough estimates, not a diagnosis; the interval is wide because a repository's defect rate varies a lot between quarters. ${probability.excluded_files} test/docs/script files are excluded.`}</p>
               <table className="gira-table w-full"><thead><tr><th>File</th><th>Churn</th><th>{'Probability'}</th><th>{'90% interval'}</th></tr></thead>
                 <tbody>{probability.files.map(f => <tr key={f.path}><td className="font-mono text-xs">{f.path}</td><td>{metric(f.churn)}</td>
                   <td><b>{pct(f.probability)}</b></td><td className="text-slate-400">{pct(f.interval90[0])} – {pct(f.interval90[1])}</td></tr>)}</tbody></table></>}

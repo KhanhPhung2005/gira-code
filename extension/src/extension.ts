@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { join } from 'node:path';
 import { scanStub, Scenario, ScanResult } from './stub';
 import { renderReport } from './report';
-import { scanService, fetchPilotScores, fetchReviewPriority, fetchMlRanking, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
+import { scanService, fetchPilotScores, fetchReviewPriority, fetchMlRanking, fetchCodeHealth, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
 import { DashboardPanel } from './dashboard';
 import { GiraSidebarProvider } from './sidebar';
 import { GiraStatusBar } from './status';
@@ -218,11 +218,15 @@ export function activate(context: vscode.ExtensionContext): void {
           requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
           scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
         }, result.scan_id, result.files.map(file => file.path));
+        const codeHealth = stub ? undefined : await fetchCodeHealth({ endpoint, token, githubSessionId,
+          requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
+          scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
+        }, result.scan_id, result.files.map(file => file.path));
         mlState = reviewPriority || mlRanking ? 'ranking' : pilotScores ? 'pilot' : 'off';
-        if (!stub) { codeWarnings?.setRanking(result.scan_id, fileContexts(reviewPriority, mlRanking)); }
+        if (!stub) { codeWarnings?.setRanking(result.scan_id, fileContexts(reviewPriority, mlRanking, codeHealth)); }
         sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
           functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
-        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores, review_priority: reviewPriority, ml_ranking: mlRanking,
+        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores, review_priority: reviewPriority, ml_ranking: mlRanking, code_health: codeHealth,
           workspace_path: githubUrl ?? folder!.uri.fsPath }, folder?.uri, stub ? undefined : { endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token });
       } else {
         if (!panel) {

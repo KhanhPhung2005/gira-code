@@ -57,3 +57,23 @@ export function reviewTierText(tier: ReviewTier | null, churnTop: boolean | unde
   if (tier === 2) { return churnTop ? 'Tier 2 · churn only' : 'Tier 2 · ML only'; }
   return tier === 3 ? 'Tier 3' : '—';
 }
+
+/** Code Health (code-health-rules-v1): rule-based 1-10 maintainability score. Not a probability. */
+export type HealthFinding = { rule_id: string; penalty: number; value: number; threshold: number; function: string | null; line: number | null };
+export type FileHealth = { score: number; level: 'healthy' | 'warning' | 'alert'; hotspot: boolean | null; findings: HealthFinding[] };
+export type CodeHealth = { policy: string; hotspot_policy: string | null; hotspots: number;
+  files: Record<string, FileHealth>; unavailable: Record<string, string> };
+
+export function healthFindingText(f: HealthFinding): string {
+  const where = f.function ? `${f.function}${f.line ? ` (line ${f.line})` : ''}` : 'file';
+  const minus = `−${f.penalty}`;
+  switch (f.rule_id) {
+    case 'COMPLEX_FUNCTION': return `${where}: complexity ${f.value} ≥ ${f.threshold} (${minus})`;
+    case 'LONG_FUNCTION': return `${where}: ${f.value} lines ≥ ${f.threshold} (${minus})`;
+    case 'DEEP_NESTING': return `${where}: nesting depth ${f.value} ≥ ${f.threshold} (${minus})`;
+    case 'MANY_PARAMETERS': return `${where}: ${f.value} parameters ≥ ${f.threshold} (${minus})`;
+    case 'LARGE_FILE': return `${f.value} executable lines ≥ ${f.threshold} (${minus})`;
+    case 'MANY_COMPLEX_FUNCTIONS': return `${f.value} functions with complexity ≥ 10 (${minus})`;
+    default: return `${f.rule_id} (${minus})`;
+  }
+}
