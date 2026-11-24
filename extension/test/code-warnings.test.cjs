@@ -175,3 +175,29 @@ test('late response for closed document cannot overwrite reopened document diagn
   assert.equal(diagnostics.get(u.toString()).length,1);
  }finally{c.dispose();global.fetch=originalFetch;}
 });
+
+test('warnings carry file-level ranking context and the picker lists Tier 1 first', async () => {
+  reset(); installFetch(); const c = new CodeWarnings();
+  const { fileContexts } = require('../out/fileContext.js');
+  const two = { ...report, files: [{ path: 'other.py', function_count: 0, function_analysis_status: 'completed' }, ...report.files] };
+  let picked;
+  vscode.window.showQuickPick = async (items, options) => { picked = { items, options }; return items[0]; };
+  try {
+    c.setReport(two, { endpoint: 'http://127.0.0.1:8765', token: 'secret' });
+    const contexts = fileContexts({ 'sample.py': { rank: 1, top: true }, 'other.py': { rank: 2, top: false } },
+      { files: { 'sample.py': { rank: 2, top: true, top_factor: 'executable_loc' }, 'other.py': { rank: 1, top: false, top_factor: 'churn' } } });
+    c.setRanking('older-scan', new Map());  // ignored: belongs to another scan
+    c.setRanking('scan-1', contexts);
+    await c.open();
+    assert.deepEqual(picked.items.map(i => i.label), ['sample.py', 'other.py']);
+    assert.match(picked.items[0].description, /^Tier 1 \(churn \+ ML agree\) · 1 functions$/);
+    const d = diagnostics.get(opened[0].document.uri.toString());
+    assert.match(d[0].message, /^Prioritize review; not a confirmed defect\.\nFile-level context \(ranks the whole file, not this line\): Tier 1/);
+    assert.match(d[0].message, /ML rank #2 \(experimental\) · main ML factor: code size$/);
+    const markers = [...opened[0].marks.values()].flat();
+    assert.match(markers[0].hoverMessage.value, /File-level context/);
+    c.setReport(two, { endpoint: 'http://127.0.0.1:8765', token: 'secret' });  // a new scan drops the old context
+    await c.open('sample.py');
+    assert.doesNotMatch(diagnostics.get(opened.at(-1).document.uri.toString())[0].message, /File-level/);
+  } finally { c.dispose(); global.fetch = originalFetch; vscode.window.showQuickPick = async items => items[0]; }
+});

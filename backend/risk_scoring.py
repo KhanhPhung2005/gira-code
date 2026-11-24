@@ -1,9 +1,13 @@
-"""FR-07: official risk_score, gated by the real-user pilot (PILOT_PROTOCOL_risk_score_2026-11-19.md).
+"""FR-07: official risk_score, gated by the real-user pilot (PILOT_PROTOCOL_risk_score_2026-11-19.md, amendment A1).
 
 risk_score is the v5 defect probability of a product file (probability of a confirmed bug-fix change within
 90 days). It is filled ONLY when the service is started with --risk-score-enablement pointing to the PASS manifest
 written by pilot_tools.py evaluate. The manifest, the pilot result next to it, the pilot protocol and the frozen v5
 parameters are all checked by SHA-256 at startup; anything else keeps risk_score null with a reason.
+
+Amendment A1 (PILOT_AMENDMENT_A1_2026-11-24.md) runs the same pilot on public repositories with research labels.
+Its manifest additionally carries amendment "A1", the amendment's SHA-256 and label_mode "research"; a manifest
+that names any other or a modified amendment is rejected.
 
 Stdlib only, so it can be unit tested without the web stack.
 """
@@ -19,6 +23,8 @@ KIND = "gira-risk-score-enablement-v1"
 PILOT_PROTOCOL_SHA256 = "6e92da15cc3bbccaf02d47ed7c865735c33e4db855ae1f5c0bd91bfb08fda96d"
 MODEL = "gira-defect-probability-v5"
 POLICY = "risk-score-v5-pilot-2026-11-19"
+A1_AMENDMENT_SHA256 = "9e1c08a19a8e6ee24e88afe40a5f79df7c8073a7a17500dd42dd0e68662422be"
+POLICY_A1 = "risk-score-v5-pilot-2026-11-19+A1"
 REASON_DISABLED = "PILOT_NOT_PASSED"      # service runs without a valid enablement manifest
 REASON_OUT_OF_SCOPE = "OUT_OF_SCOPE"      # tests, docs, scripts, top-level files: not scored by v5
 
@@ -37,10 +43,15 @@ class Enablement:
     result_sha256: str
     repos: int
     created_at: str
+    amendment: str | None = None
 
     def metadata(self):
-        return {"policy": POLICY, "enabled": True, "model": MODEL, "params_sha256": PARAMS_SHA256,
-                "pilot_protocol_sha256": PILOT_PROTOCOL_SHA256, "enablement_sha256": self.manifest_sha256,
+        return {"policy": POLICY_A1 if self.amendment == "A1" else POLICY, "enabled": True, "model": MODEL,
+                "params_sha256": PARAMS_SHA256, "pilot_protocol_sha256": PILOT_PROTOCOL_SHA256,
+                "pilot_amendment": self.amendment,
+                "pilot_amendment_sha256": A1_AMENDMENT_SHA256 if self.amendment == "A1" else None,
+                "label_mode": "research" if self.amendment == "A1" else "push",
+                "enablement_sha256": self.manifest_sha256,
                 "pilot_result_sha256": self.result_sha256, "pilot_repos": self.repos, "enabled_at": self.created_at}
 
 
@@ -57,6 +68,13 @@ def load_enablement(path):
         raise EnablementError("The manifest was made for other model parameters.")
     if manifest.get("protocol_sha256") != PILOT_PROTOCOL_SHA256:
         raise EnablementError("The manifest was made under another pilot protocol.")
+    amendment = manifest.get("amendment")
+    if amendment is None:
+        if "amendment_sha256" in manifest or "label_mode" in manifest:
+            raise EnablementError("The manifest carries amendment fields without naming an amendment.")
+    elif not (amendment == "A1" and manifest.get("amendment_sha256") == A1_AMENDMENT_SHA256
+              and manifest.get("label_mode") == "research"):
+        raise EnablementError("The manifest names an unknown or modified pilot amendment.")
     result_path = path.parent / "pilot_result.json"
     if not result_path.is_file() or _sha(result_path) != manifest.get("result_sha256"):
         raise EnablementError("pilot_result.json is missing or does not match the manifest.")
@@ -64,10 +82,12 @@ def load_enablement(path):
     gates = result.get("gates") or {}
     if result.get("verdict") != "PASS" or gates.get("A_agreement") is not True or gates.get("B_retro_H1_H3") is not True:
         raise EnablementError("The pilot result does not record a PASS.")
+    if result.get("amendment") != amendment:
+        raise EnablementError("The pilot result and the manifest disagree about the amendment.")
     repos = manifest.get("repos")
     if not isinstance(repos, int) or repos < 3:
         raise EnablementError("The pilot needs at least 3 repositories.")
-    return Enablement(_sha(path), manifest["result_sha256"], repos, str(manifest.get("created_at", "")))
+    return Enablement(_sha(path), manifest["result_sha256"], repos, str(manifest.get("created_at", "")), amendment)
 
 
 def _score(value):

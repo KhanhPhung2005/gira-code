@@ -329,6 +329,66 @@ export async function fetchReviewPriority(options: ClientOptions, scanId: string
   finally { clearTimeout(timer); }
 }
 
+/** Path A: experimental ML ranking with the frozen rank_v6 model. Shown next to the churn ranking, never instead of it. */
+export const ML_FEATURES = ['churn', 'executable_loc', 'commits_365d'] as const;
+export type MlFeature = typeof ML_FEATURES[number];
+export type MlRanking = {
+  model: string; model_sha256: string; flagged: number; total: number;
+  evidence: { recall_at_20pct: number; churn_recall_at_20pct: number; delta_ci95: [number, number]; verdict: string };
+  files: Record<string, { rank: number; top: boolean; score: number; top_factor: MlFeature;
+    features: Record<MlFeature, number | null>; contributions: Record<MlFeature, number> }>;
+  unscored: string[];
+};
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+export async function fetchMlRanking(options: ClientOptions, scanId: string, paths: string[]): Promise<MlRanking | undefined> {
+  const endpoint = normalizeEndpoint(options.endpoint);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.requestTimeoutMs);
+  try {
+    if (options.githubSessionId && !/^[a-f0-9]{32}$/.test(options.githubSessionId)) { return undefined; }
+    const prefix = options.githubSessionId ? `/github/${options.githubSessionId}` : '';
+    const response = await fetch(`${endpoint}${prefix}/api/v1/scans/${scanId}/ml-ranking`, {
+      headers: { Authorization: `Bearer ${options.token}` }, redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) { return undefined; }
+    const v: unknown = await response.json();
+    requireValid(object(v) && v.scan_id === scanId && v.status === 'experimental_ml_ranking' && v.official === false &&
+      v.official_risk_score_enabled === false && v.model === 'gira-rank-v6' && typeof v.model_sha256 === 'string' &&
+      /^[0-9a-f]{64}$/.test(v.model_sha256) && Array.isArray(v.files) && Array.isArray(v.unscored_files) &&
+      Number.isSafeInteger(v.flagged) && Number.isSafeInteger(v.total) && v.total === v.files.length && object(v.evidence) &&
+      finite(v.evidence.recall_at_20pct) && finite(v.evidence.churn_recall_at_20pct) && Array.isArray(v.evidence.delta_ci95) &&
+      v.evidence.delta_ci95.length === 2 && v.evidence.delta_ci95.every(finite) && typeof v.evidence.verdict === 'string');
+    const allowed = new Set(paths);
+    const files: MlRanking['files'] = Object.create(null);
+    const ranks = new Set<number>();
+    let top = 0;
+    for (const item of v.files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in files) &&
+        Number.isSafeInteger(item.rank) && item.rank >= 1 && item.rank <= v.total && !ranks.has(item.rank) &&
+        (item.priority === 'top' || item.priority === 'normal') && finite(item.score) &&
+        ML_FEATURES.includes(item.top_factor) && object(item.features) && object(item.contributions) &&
+        ML_FEATURES.every(name => (item.features[name] === null || (finite(item.features[name]) && item.features[name] >= 0)) &&
+          finite(item.contributions[name])));
+      ranks.add(item.rank);
+      if (item.priority === 'top') { top += 1; }
+      files[item.path] = { rank: item.rank, top: item.priority === 'top', score: item.score, top_factor: item.top_factor,
+        features: Object.fromEntries(ML_FEATURES.map(n => [n, item.features[n]])) as Record<MlFeature, number | null>,
+        contributions: Object.fromEntries(ML_FEATURES.map(n => [n, item.contributions[n]])) as Record<MlFeature, number> };
+    }
+    const unscored: string[] = [];
+    for (const item of v.unscored_files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in files) &&
+        !unscored.includes(item.path) && typeof item.reason === 'string');
+      unscored.push(item.path);
+    }
+    requireValid(top === v.flagged && Object.keys(files).length + unscored.length === paths.length);
+    return { model: v.model, model_sha256: v.model_sha256, flagged: v.flagged, total: v.total,
+      evidence: { recall_at_20pct: v.evidence.recall_at_20pct, churn_recall_at_20pct: v.evidence.churn_recall_at_20pct,
+        delta_ci95: [v.evidence.delta_ci95[0], v.evidence.delta_ci95[1]], verdict: v.evidence.verdict }, files, unscored };
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
 const coverageKeys = ['attempted_files', 'parsed_files', 'failed_files', 'syntax_error_files', 'skipped_files', 'total_functions'] as const;
 function parseAnalysis(value: unknown): FunctionAnalysis {
   requireValid(object(value) && ['not_run', 'completed', 'partial', 'failed'].includes(value.function_analysis_status) &&

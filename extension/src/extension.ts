@@ -2,12 +2,13 @@ import * as vscode from 'vscode';
 import { join } from 'node:path';
 import { scanStub, Scenario, ScanResult } from './stub';
 import { renderReport } from './report';
-import { scanService, fetchPilotScores, fetchReviewPriority, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
+import { scanService, fetchPilotScores, fetchReviewPriority, fetchMlRanking, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
 import { DashboardPanel } from './dashboard';
 import { GiraSidebarProvider } from './sidebar';
 import { GiraStatusBar } from './status';
 import { AnnotationController } from './editorAnnotations';
 import { CodeWarnings } from './codeWarnings';
+import { fileContexts } from './fileContext';
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('GIRA');
@@ -54,6 +55,8 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!panel) { return; }
     const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
     const config = vscode.workspace.getConfiguration('gira');
+    // The dashboard's Revision box starts from gira.revision instead of a hard-coded HEAD.
+    panel.post({ command: 'configuredRevision', revision: config.get<string>('revision', 'HEAD') || 'HEAD' });
     if (config.get<string>('mode', 'service') === 'stub') {
       panel.post({ command: 'repository', status: 'demo', workspacePath });
       return;
@@ -85,15 +88,22 @@ export function activate(context: vscode.ExtensionContext): void {
         rootPath: repository.root_path, branch: typeof repository.branch === 'string' ? repository.branch : null,
         fullCommitHash: repository.full_commit_hash, shallow: repository.shallow === true,
         configuration: repository.configuration, warnings: repository.warnings,
-        pilotModelEnabled: health.pilot_model_enabled === true });
+        pilotModelEnabled: health.pilot_model_enabled === true,
+        probabilityEnabled: health.defect_probability === undefined ? null : health.defect_probability !== 'off',
+        mlRankingAvailable: health.ml_ranking === 'experimental',
+        riskScoreEnabled: health.official_risk_score === undefined ? null : health.official_risk_score === true,
+        riskScorePolicy: typeof health.risk_score_policy === 'string' ? health.risk_score_policy : null });
       sidebar.post({ command: 'state', scanning, hasResult: !!previous, files: previous?.result.files.length ?? null,
         functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0,
-        ml: mlState === 'off' && health.pilot_model_enabled === true ? 'pilot' : mlState });
+        ml: mlState !== 'off' ? mlState : health.ml_ranking === 'experimental' ? 'ranking' : health.pilot_model_enabled === true ? 'pilot' : 'off' });
     } catch {
       panel.post({ command: 'repository', status: 'offline', workspacePath, endpoint });
     } finally { clearTimeout(timeout); }
   }
   context.subscriptions.push(vscode.commands.registerCommand('gira.refreshContext', refreshContext));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+    if (event.affectsConfiguration('gira.revision')) { void refreshContext(); }
+  }));
 
   async function sessionToken(endpoint: string, replace = false): Promise<string | undefined> {
     const key = `session:${endpoint}`;
@@ -204,10 +214,15 @@ export function activate(context: vscode.ExtensionContext): void {
           requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
           scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
         }, result.scan_id, result.files.map(file => file.path));
-        mlState = reviewPriority ? 'ranking' : pilotScores ? 'pilot' : 'off';
+        const mlRanking = stub ? undefined : await fetchMlRanking({ endpoint, token, githubSessionId,
+          requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
+          scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
+        }, result.scan_id, result.files.map(file => file.path));
+        mlState = reviewPriority || mlRanking ? 'ranking' : pilotScores ? 'pilot' : 'off';
+        if (!stub) { codeWarnings?.setRanking(result.scan_id, fileContexts(reviewPriority, mlRanking)); }
         sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
           functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
-        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores, review_priority: reviewPriority,
+        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores, review_priority: reviewPriority, ml_ranking: mlRanking,
           workspace_path: githubUrl ?? folder!.uri.fsPath }, folder?.uri, stub ? undefined : { endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token });
       } else {
         if (!panel) {

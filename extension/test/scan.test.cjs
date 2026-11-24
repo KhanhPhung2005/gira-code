@@ -53,7 +53,8 @@ test('registered command handles no workspace, success, duplicate scans, failure
   const folder = { name: 'demo', uri: {} };
   const api = {
     commands: { registerCommand: (name, handler) => { commands.set(name, handler); return { dispose() {} }; } },
-    workspace: { workspaceFolders: undefined, getConfiguration: () => ({ get: key => key === 'mode' ? 'stub' : scenario }) },
+    workspace: { workspaceFolders: undefined, getConfiguration: () => ({ get: key => key === 'mode' ? 'stub' : scenario }),
+      onDidChangeConfiguration: () => ({ dispose() {} }) },
     ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
     window: {
       showQuickPick: async () => 'Workspace local',

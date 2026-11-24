@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildCsv, csvCell, csvFileName, CSV_COLUMNS } = require('../out/csv.js');
+const { buildCsv, csvCell, csvFileName, CSV_COLUMNS, reviewTier, REVIEW_TIER_POLICY } = require('../out/csv.js');
 
 /** Independent RFC 4180 reader used to prove the export round-trips. */
 function parse(text) {
@@ -57,7 +57,7 @@ test('rows carry scan identity, versions and policies, and keep risk_score empty
   for (const r of rows.slice(1)) {
     assert.equal(r[col('full_commit_hash')], sha);
     assert.equal(r[col('history_policy')], 'first-parent-rename50-scoped-clock-v2');
-    assert.equal(r[col('csv_schema')], 'gira-report-csv-v1');
+    assert.equal(r[col('csv_schema')], 'gira-report-csv-v3');
     assert.equal(r[col('file_priority_policy')], 'within_repo_top20_log_churn_v3');
     assert.equal(r[col('function_priority_policy')], 'function-complexity-percentile-v1');
     assert.equal(r[col('risk_score')], '');
@@ -96,4 +96,38 @@ test('sample data is labelled and file names are safe', () => {
   assert.equal(rows[1][CSV_COLUMNS.indexOf('file_priority_policy')], '');
   assert.equal(csvFileName('my repo/../x', sha), `gira_my_repo_x_${'a'.repeat(12)}.csv`);
   assert.equal(csvFileName('...', sha), `gira_repo_${'a'.repeat(12)}.csv`);
+});
+
+test('experimental ML rank columns are filled only when the ML ranking was loaded', () => {
+  const col = name => CSV_COLUMNS.indexOf(name);
+  const plain = parse(buildCsv(result).slice(1)).filter(r => r[col('record_type')] === 'file');
+  assert.ok(plain.every(r => r[col('ml_rank')] === '' && r[col('ml_ranking_model')] === ''));
+  const ml_ranking = { model: 'gira-rank-v6', files: { 'pkg/low.py': { rank: 1, top: true, score: 4.96 },
+    'weird, "name"\nfile.py': { rank: 2, top: false, score: 2.5 } } };
+  const files = parse(buildCsv({ ...result, ml_ranking }).slice(1)).filter(r => r[col('record_type')] === 'file');
+  const low = files.find(r => r[col('file_path')] === 'pkg/low.py');
+  assert.deepEqual([low[col('ml_rank')], low[col('ml_top20')], low[col('ml_score')]], ['1', 'true', '4.96']);
+  assert.equal(low[col('ml_ranking_model')], 'gira-rank-v6 (experimental)');
+  assert.equal(files[0][col('file_path')], 'weird, "name"\nfile.py');  // rows still follow the official churn rank
+});
+
+test('review tiers combine churn top 20% and ML top 20%; rows keep the official churn order', () => {
+  assert.equal(reviewTier(true, true), 1);
+  assert.equal(reviewTier(true, false), 2);
+  assert.equal(reviewTier(false, true), 2);
+  assert.equal(reviewTier(false, false), 3);
+  assert.equal(reviewTier(true, undefined), null);
+  assert.equal(reviewTier(undefined, true), null);
+  const col = name => CSV_COLUMNS.indexOf(name);
+  const withMl = { ...result, ml_ranking: { model: 'rank_v6', files: {
+    'weird, "name"\nfile.py': { rank: 2, top: false, score: 1.5 }, 'pkg/low.py': { rank: 1, top: true, score: 2.5 } } } };
+  const rows = parse(buildCsv(withMl).slice(1));
+  const files = rows.filter(r => r[col('record_type')] === 'file');
+  assert.deepEqual(files.map(r => [r[col('file_path')], r[col('review_tier')]]), [['weird, "name"\nfile.py', '2'], ['pkg/low.py', '2']]);
+  assert.ok(rows.slice(1).every(r => r[col('review_tier_policy')] === REVIEW_TIER_POLICY));
+  const both = { ...withMl, ml_ranking: { model: 'rank_v6', files: { 'weird, "name"\nfile.py': { rank: 1, top: true, score: 3 } } } };
+  const tiers = parse(buildCsv(both).slice(1)).filter(r => r[col('record_type')] === 'file').map(r => r[col('review_tier')]);
+  assert.deepEqual(tiers, ['1', '']);  // a file the model does not rank has no tier
+  const noMl = parse(buildCsv(result).slice(1));
+  assert.ok(noMl.slice(1).every(r => r[col('review_tier')] === '' && r[col('review_tier_policy')] === ''));
 });

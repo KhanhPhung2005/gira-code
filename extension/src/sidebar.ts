@@ -30,7 +30,7 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private render(view: vscode.WebviewView): void {
-    const L = { noWorkspace: 'No workspace open', ranking: 'Review ranking (top 20%, holdout v6)',
+    const L = { noWorkspace: 'No workspace open', ranking: 'Churn (official) + ML rank_v6 (experimental)',
       pilot: 'Unvalidated pilot', off: 'Probability off' };
     const nonce = Math.random().toString(36).slice(2);
     view.webview.options = { enableScripts: true };

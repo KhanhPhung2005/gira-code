@@ -6,8 +6,8 @@ import math
 import pytest
 
 from backend.bugfix_labels import PARAMS_SHA256
-from backend.risk_scoring import (PILOT_PROTOCOL_SHA256, REASON_DISABLED, REASON_OUT_OF_SCOPE, EnablementError, attach,
-                                  load_enablement)
+from backend.risk_scoring import (A1_AMENDMENT_SHA256, PILOT_PROTOCOL_SHA256, POLICY, POLICY_A1, REASON_DISABLED,
+                                  REASON_OUT_OF_SCOPE, EnablementError, attach, load_enablement)
 
 
 def write_pass(folder, **override):
@@ -37,6 +37,34 @@ def test_valid_pass_manifest_is_accepted(tmp_path):
     {"result": {"verdict": "FAIL"}}, {"result": {"gates": {"A_agreement": True, "B_retro_H1_H3": False}}},
 ])
 def test_anything_but_a_verified_pass_is_rejected(tmp_path, override):
+    with pytest.raises(EnablementError):
+        load_enablement(write_pass(tmp_path, **override))
+
+
+A1 = {"amendment": "A1", "amendment_sha256": A1_AMENDMENT_SHA256, "label_mode": "research"}
+
+
+def test_original_pass_is_a_push_label_policy(tmp_path):
+    meta = load_enablement(write_pass(tmp_path)).metadata()
+    assert meta["policy"] == POLICY and meta["pilot_amendment"] is None and meta["label_mode"] == "push"
+
+
+def test_amendment_a1_pass_is_accepted_with_its_own_policy(tmp_path):
+    meta = load_enablement(write_pass(tmp_path, result={"amendment": "A1"}, **A1)).metadata()
+    assert meta["policy"] == POLICY_A1 and meta["pilot_amendment"] == "A1" and meta["label_mode"] == "research"
+    assert meta["pilot_amendment_sha256"] == A1_AMENDMENT_SHA256 and meta["pilot_protocol_sha256"] == PILOT_PROTOCOL_SHA256
+
+
+@pytest.mark.parametrize("override", [
+    {**A1, "amendment_sha256": "0" * 64, "result": {"amendment": "A1"}},      # amendment text changed
+    {**A1, "label_mode": "push", "result": {"amendment": "A1"}},              # A1 is research labels only
+    {**A1, "amendment": "A2", "result": {"amendment": "A2"}},                 # unknown amendment
+    {"amendment_sha256": A1_AMENDMENT_SHA256},                               # amendment fields without a name
+    {"label_mode": "research"},
+    {**A1},                                                                  # result does not record A1
+    {"result": {"amendment": "A1"}},                                         # A1 result under an original manifest
+])
+def test_modified_or_inconsistent_amendments_are_rejected(tmp_path, override):
     with pytest.raises(EnablementError):
         load_enablement(write_pass(tmp_path, **override))
 
