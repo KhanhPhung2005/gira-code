@@ -205,6 +205,9 @@ export function activate(context: vscode.ExtensionContext): void {
       });
       sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
         functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
+      // A real scan (local or GitHub URL) always shows the full dashboard: review priority, ML ranking, tiers and
+      // code health. The plain HTML report, which only has the Git counts, stays for stub (demo) scans.
+      if (!stub && !DashboardPanel.current) { DashboardPanel.show(context.extensionUri); }
       if (DashboardPanel.current) {
         const pilotScores = stub ? undefined : await fetchPilotScores({ endpoint, token, githubSessionId,
           requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
