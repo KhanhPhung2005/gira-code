@@ -1,5 +1,8 @@
 # Cập nhật tài liệu đồ án theo code ngày 24/11/2026 (develop `9fa7c98`)
 
+> **Cập nhật 29/11/2026:** `risk_score` đã bị gỡ khỏi dự án. Backend không còn `risk_scoring.py`, `research_labeling.py`, cờ `--risk-score-enablement` hay `--research-labeling`. API không còn trường `risk_score`/`official_risk_score_enabled`. FR-07 nay là Code Health và hotspot. Các đoạn nói về risk_score bên dưới chỉ còn giá trị lịch sử.
+
+
 File này liệt kê **nội dung cần sửa** trong từng tài liệu: Proposal v1.2, SRS, SDD, Test Plan/Report và User Manual. Proposal viết bằng tiếng Anh, nên đoạn để dán vào cũng viết bằng tiếng Anh; phần hướng dẫn viết bằng tiếng Việt.
 
 Mọi con số đều lấy từ worklog và kết quả chạy thật. Những mục **cần mentor duyệt** được đánh dấu ⚠.

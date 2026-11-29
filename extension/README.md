@@ -45,10 +45,10 @@ Sau khi cài: **Developer: Reload Window**, mở **đúng Git root** mà backend
 **Code warnings (VS Code)** hoặc **GIRA: Show Code Warnings**: lỗi cú pháp (đỏ), hàm phức tạp (ngưỡng `gira.complexityWarningThreshold`, mặc định 15), code không chạy tới, test lồng nhau (vàng). Mỗi cảnh báo kèm dòng ngữ cảnh cấp file (tầng, hạng churn/ML, Code Health). Cảnh báo gắn với snapshot đã quét và tự ẩn khi nội dung file đã khác. Xem [docs/CODE_WARNINGS_GUIDE.md](../docs/CODE_WARNINGS_GUIDE.md).
 
 ## 6. Nhãn và xác suất v5
-Tab Labels liệt kê commit cần xác nhận (commit có từ khóa sửa lỗi kiểu SZZ và một mẫu ngẫu nhiên). Chỉ tài khoản GitHub có quyền push/maintain/admin mới gắn nhãn được. Sau khi gắn đủ, xác suất v5 cho từng file kèm khoảng 90%. Thẻ có badge **NOT CALIBRATED IN HUMAN-LABEL PILOT A1**: hãy coi con số là ước lượng thô. `risk_score` chính thức **không hiển thị** vì pilot A1 không đạt.
+Tab Labels liệt kê commit cần xác nhận (commit có từ khóa sửa lỗi kiểu SZZ và một mẫu ngẫu nhiên). Chỉ tài khoản GitHub có quyền push/maintain/admin mới gắn nhãn được. Sau khi gắn đủ, xác suất v5 cho từng file kèm khoảng 90%. Thẻ có badge **NOT CALIBRATED IN HUMAN-LABEL PILOT A1**: hãy coi con số là ước lượng thô.
 
 ## 7. CSV
-Schema `gira-report-csv-v4` (RFC 4180, UTF-8 BOM, chặn công thức Excel): dòng file, hàm, cảnh báo; có review rank, ML rank, review tier, code health, level, hotspot và policy của từng giá trị. Không có cột `risk_score`.
+Schema `gira-report-csv-v4` (RFC 4180, UTF-8 BOM, chặn công thức Excel): dòng file, hàm, cảnh báo; có review rank, ML rank, review tier, code health, level, hotspot và policy của từng giá trị.
 
 ## 8. Cấu hình chính
 | Setting | Mặc định | Tác dụng |

@@ -8,29 +8,35 @@ from pydantic import BaseModel
 
 from backend.bugfix_labels import (LABELS, SHA, GitHubPermissionChecker, LabelError, candidates, defect_probability,
                                    github_slug, load_params, public_candidate)
+import math
+
 from backend.extraction import ExtractionError, GitReader
-from backend.risk_scoring import attach
 from backend.sprint2_contracts import EXTRACTOR_VERSION
 
 logger = logging.getLogger(__name__)
 PROBABILITY_MODES = ("off", "on")
-LABELING_MODES = ("push", "research")  # research: pilot amendment A1 only (backend/research_labeling.py)
 VALIDATION = {"holdout": "v5", "gates_passed": ["H1", "H2", "H3", "H4", "H5"], "reproduction_h5": "passed",
               "report": "gira_defect_probability_v5_2026-11-14/reports/holdout_v5_result.md"}
+
+
+def with_unscored(probability, report_paths):
+    """Check every probability and list the scan files that v5 does not score (OUT_OF_SCOPE). Pure."""
+    for item in probability["files"]:
+        p = item["probability"]
+        if isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p) or not 0 <= p <= 1:
+            raise LabelError("SCORE_INVALID", "The model produced a non-finite or out-of-range score.", 500)
+    scored = {f["path"] for f in probability["files"]}
+    unscored = [{"path": path, "reason": "OUT_OF_SCOPE"} for path in sorted(report_paths) if path not in scored]
+    return {**probability, "unscored_files": unscored}
 
 
 class LabelBody(BaseModel):
     label: str | None
 
 
-def register_label_routes(app, store, repository, repository_id, config, checker=None, probability_mode="on",
-                          risk_enablement=None, labeling_mode="push"):
+def register_label_routes(app, store, repository, repository_id, config, checker=None, probability_mode="on"):
     if probability_mode not in PROBABILITY_MODES:
         raise ValueError(f"probability_mode must be one of {PROBABILITY_MODES}")
-    if labeling_mode not in LABELING_MODES:
-        raise ValueError(f"labeling_mode must be one of {LABELING_MODES}")
-    if labeling_mode == "research" and risk_enablement is not None:
-        raise ValueError("research labeling cannot be combined with an official risk_score")
     checker = checker or GitHubPermissionChecker()
     params = load_params()
 
@@ -56,11 +62,9 @@ def register_label_routes(app, store, repository, repository_id, config, checker
         return name, checker.check(name, request.headers.get("x-github-token", ""))
 
     def usable_labels():
-        # A1 §6: research labels (no push permission) never count outside research mode, so a normally started
-        # service, with or without --risk-score-enablement, computes nothing from them.
+        # Only labels from push/maintain/admin users count. Older databases may still hold "research" rows from a
+        # retired experiment; they are ignored.
         labels = store.labels(repository_id)
-        if labeling_mode == "research":
-            return labels
         return {sha: row for sha, row in labels.items() if row["permission"] != "research"}
 
     def completed(scan_id):
@@ -86,8 +90,7 @@ def register_label_routes(app, store, repository, repository_id, config, checker
     def labeling_info():
         name = slug()
         return {"github_repository": name, "labeling_supported": name is not None,
-                "required_permission": labeling_mode, "labeling_mode": labeling_mode, "probability_mode": probability_mode,
-                "official_risk_score_enabled": risk_enablement is not None}
+                "required_permission": "push", "probability_mode": probability_mode}
 
     @app.post("/api/v1/repository/labeling/verify")
     def verify(request: Request):
@@ -133,10 +136,7 @@ def register_label_routes(app, store, repository, repository_id, config, checker
             result = defect_probability(reader(), report, labels, params)  # raises LABELS_INSUFFICIENT first
             if probability_mode != "on":
                 raise LabelError("PROBABILITY_DISABLED", "Defect probability is turned off for this service.", 409)
-            try:
-                result = attach(result, [f["path"] for f in report["files"]], risk_enablement)
-            except ValueError:
-                raise LabelError("SCORE_INVALID", "The model produced a non-finite or out-of-range score.", 500) from None
+            result = with_unscored(result, [f["path"] for f in report["files"]])
             return {"scan_id": scan_id, "full_commit_hash": report["full_commit_hash"],
                     "status": "validated_holdout_v5", "validation": VALIDATION, **result}
         return guarded(run)

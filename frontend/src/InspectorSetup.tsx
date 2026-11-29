@@ -5,7 +5,6 @@ export type RepositoryState = {
   workspacePath?: string; endpoint?: string; rootPath?: string; branch?: string | null;
   fullCommitHash?: string; shallow?: boolean; pilotModelEnabled?: boolean;
   probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean;
-  riskScoreEnabled?: boolean | null; riskScorePolicy?: string | null;
   configuration?: { exclusions?: string[]; max_files?: number; max_commits?: number; function_policy?: string };
   warnings?: Array<{ code?: string; message: string; file_path?: string | null; next_action?: string | null }>;
 };

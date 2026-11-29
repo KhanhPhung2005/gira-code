@@ -9,7 +9,7 @@ Cập nhật 13/11/2026 (CK-015/016). Tính năng này thay cho việc bật `ri
 - Sau mỗi lần quét, backend xếp các file Python sản phẩm trong **cùng repo** theo `z_churn = (log1p(churn) − trung bình repo) / độ lệch chuẩn repo`. Khi churn bằng nhau, file xếp theo tên.
 - **20% file đầu** (làm tròn lên) được gắn `priority = "top"`. Dashboard hiển thị cột **Ưu tiên review** với nhãn `#hạng · Top 20%`.
 - Thứ tự này đúng bằng thứ tự của model Logistic Regression v3 đã đóng băng (`gira_risk_v3_frozen.joblib`) trong một repo, vì các feature cấp repo như nhau cho mọi file. Do đó backend không cần nạp file pickle hay scikit-learn.
-- `risk_score` của file **vẫn là `null`**. API luôn trả `official_risk_score_enabled: false` và `probability_available: false`. Extension từ chối payload nào trái với điều này.
+- API luôn trả `probability_available: false` và không có trường risk score nào. Extension từ chối payload nào trái với điều này.
 
 ## 2. Vì sao chỉ là thứ hạng
 
@@ -29,7 +29,7 @@ Chi tiết: `D:\CAPSTONE\outputs\ml_pilot\gira_risk_score_v2_2026-11-13\reports\
 
 ```json
 {"scan_id": "...", "status": "evaluated_ranking_holdout_v6", "policy": "within_repo_top20_log_churn_v3",
- "budget": 0.2, "total": 41, "flagged": 9, "official_risk_score_enabled": false,
+ "budget": 0.2, "total": 41, "flagged": 9,
  "probability_available": false,
  "files": [{"path": "src/a.py", "churn": 1520.0, "z_churn": 1.84, "rank": 1, "priority": "top", "percentile": 0.024}]}
 ```
@@ -112,5 +112,5 @@ Các file khác trong nhánh không bị đụng tới. Chưa có commit Git nà
   - Churn bắt 51/87 file dương (0,586). Chọn ngẫu nhiên cùng số file thì kỳ vọng 0,203.
   - Chênh lệch +0,383, KTC 95% bootstrap theo repo [+0,280; +0,544]; P chính xác (siêu bội) = 7,6·10⁻¹⁷. Có 8/10 repo cao hơn ngẫu nhiên.
 - **Giới hạn trung thực:** phép so với ngẫu nhiên được làm **sau khi chấm** và **không đăng ký trước**; trong giao thức v6, churn chỉ là mốc so sánh. Vì vậy trạng thái ghi "evaluated" (đã đánh giá), không ghi "validated" (đã kiểm định).
-- **Không đổi:** công thức xếp hạng, ngân sách 20%, `risk_score = null`, `official_risk_score_enabled = false`, `probability_available = false`. rank_v6 và rank_v6_szz vẫn không dùng (kết luận FAIL_KEEP_CHURN).
+- **Không đổi:** công thức xếp hạng, ngân sách 20%, `probability_available = false`. rank_v6 và rank_v6_szz vẫn không dùng (kết luận FAIL_KEEP_CHURN).
 - **Đổi:** `status` của `/review-priority`, extension chỉ chấp nhận trạng thái mới (backend và extension phải cập nhật cùng nhau), nhãn sidebar "Review ranking (top 20%, holdout v6)", badge dashboard "Review priority (holdout v6)".

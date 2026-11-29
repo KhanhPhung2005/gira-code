@@ -20,7 +20,7 @@ def test_top_20_percent_by_within_repo_churn():
     assert out["total"] == 10 and out["flagged"] == 2
     assert [r["path"] for r in out["files"][:2]] == ["f9.py", "f8.py"]
     assert [r["priority"] for r in out["files"]].count("top") == 2
-    assert out["official_risk_score_enabled"] is False and out["probability_available"] is False
+    assert "official_risk_score_enabled" not in out and out["probability_available"] is False
     assert all("risk_score" not in r for r in out["files"])
 
 
@@ -87,7 +87,7 @@ def test_actual_app_review_priority_route(tmp_path, monkeypatch):
         assert data["status"] == "evaluated_ranking_holdout_v6" and data["policy"] == "within_repo_top20_log_churn_v3"
         assert data["total"] == len(before["files"]) and data["flagged"] == math.ceil(0.2 * data["total"])
         assert {r["path"] for r in data["files"]} == {f["path"] for f in before["files"]}
-        assert all(f["risk_score"] is None for f in client.get(url + "/result").json()["files"])
+        assert all("risk_score" not in f for f in client.get(url + "/result").json()["files"])
         assert client.get(url + "/result").json() == before
         assert client.get(url + "/review-priority", headers={"Authorization": "Bearer wrong"}).status_code == 401
         assert client.get("/api/v1/scans/missing/review-priority").status_code == 404

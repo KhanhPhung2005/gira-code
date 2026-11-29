@@ -90,9 +90,7 @@ export function activate(context: vscode.ExtensionContext): void {
         configuration: repository.configuration, warnings: repository.warnings,
         pilotModelEnabled: health.pilot_model_enabled === true,
         probabilityEnabled: health.defect_probability === undefined ? null : health.defect_probability !== 'off',
-        mlRankingAvailable: health.ml_ranking === 'experimental',
-        riskScoreEnabled: health.official_risk_score === undefined ? null : health.official_risk_score === true,
-        riskScorePolicy: typeof health.risk_score_policy === 'string' ? health.risk_score_policy : null });
+        mlRankingAvailable: health.ml_ranking === 'experimental' });
       sidebar.post({ command: 'state', scanning, hasResult: !!previous, files: previous?.result.files.length ?? null,
         functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0,
         ml: mlState !== 'off' ? mlState : health.ml_ranking === 'experimental' ? 'available' : health.pilot_model_enabled === true ? 'pilot' : 'off' });

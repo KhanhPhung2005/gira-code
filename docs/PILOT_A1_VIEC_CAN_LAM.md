@@ -1,5 +1,8 @@
 # Pilot A1: việc còn lại cho người gắn nhãn (trạng thái ngày 24/11/2026)
 
+> **Cập nhật 29/11/2026:** `risk_score` đã bị gỡ khỏi dự án. Backend không còn `risk_scoring.py`, `research_labeling.py`, cờ `--risk-score-enablement` hay `--research-labeling`. API không còn trường `risk_score`/`official_risk_score_enabled`. FR-07 nay là Code Health và hotspot. Các đoạn nói về risk_score bên dưới chỉ còn giá trị lịch sử.
+
+
 Phần kỹ thuật đã xong. Repo đã chọn, snapshot đã chụp.
 
 Hướng dẫn đầy đủ nằm ở `D:\CAPSTONE\outputs\ml_pilot\gira_risk_score_pilot_A1_2026-11-24\HUONG_DAN_PILOT_A1.md`, từ **Bước 4.2**. File này chỉ liệt kê sẵn mã commit và lệnh cho từng repo.

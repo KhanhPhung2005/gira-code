@@ -50,6 +50,8 @@ const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}
 const sha = (v: unknown): v is string => typeof v === 'string' && /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 function requireValid(condition: unknown): asserts condition { if (!condition) { throw new ServiceError('INVALID_RESPONSE'); } }
+/** GIRA has no risk score: a payload that still carries one, or claims one is enabled, is rejected. */
+const noScoreClaim = (v: Record<string, any>): boolean => !('risk_score' in v) && !('official_risk_score_enabled' in v);
 function warnings(value: unknown): asserts value is Array<{code: string; message: string}> {
   requireValid(Array.isArray(value) && value.every(w => object(w) && typeof w.code === 'string' && typeof w.message === 'string' &&
     (w.file_path == null || typeof w.file_path === 'string') && (w.next_action == null || typeof w.next_action === 'string')));
@@ -70,7 +72,7 @@ export function parseResult(value: unknown, id: string, repositoryId: string, ha
   for (const file of value.files) {
     requireValid(object(file) && typeof file.path === 'string' && file.path.length > 0 && !file.path.startsWith('/') && !/[\\:]/.test(file.path) && !file.path.split('/').includes('..') &&
       ['added_lines', 'deleted_lines', 'churn', 'touching_commits', 'contributor_count'].every(key => count(file[key])) &&
-      file.churn === file.added_lines + file.deleted_lines && file.risk_score === null && file.functions === null);
+      file.churn === file.added_lines + file.deleted_lines && noScoreClaim(file) && file.functions === null);
   }
   return value as unknown as ScanResult;
 }
@@ -88,7 +90,7 @@ export function parseSprint2Result(value: unknown, id: string, repositoryId: str
   const decimals = ['relative_churn', 'change_frequency', 'file_age_days', 'recency_days'];
   for (const file of value.files) {
     requireValid(object(file) && typeof file.path === 'string' && file.path.length > 0 && !file.path.startsWith('/') && !/[\\:]/.test(file.path) && !file.path.split('/').includes('..') &&
-      object(file.missing_flags) && file.risk_score === null && Array.isArray(file.functions));
+      object(file.missing_flags) && noScoreClaim(file) && Array.isArray(file.functions));
     for (const key of [...integers, ...decimals]) {
       const metric = file[key];
       requireValid(metric === null ? typeof file.missing_flags[key] === 'string' :
@@ -238,7 +240,7 @@ export function progressMessage(status: ScanStatus): string {
   return title + percent + files + dirty;
 }
 
-/** Optional, separate pilot score. Never folds an unvalidated score into risk_score. */
+/** Optional, separate pilot score. Never shown as a defect probability. */
 export async function fetchPilotScores(options: ClientOptions, scanId: string, paths: string[]):
   Promise<Record<string, number> | undefined> {
   const endpoint = normalizeEndpoint(options.endpoint);
@@ -270,7 +272,7 @@ export async function fetchPilotScores(options: ClientOptions, scanId: string, p
 }
 
 
-/** Within-scan review priority (top 20% by within-repo churn, evaluated on holdout v6). Never a probability or risk_score. */
+/** Within-scan review priority (top 20% by within-repo churn, evaluated on holdout v6). Never a probability. */
 export interface PriorityEvidence { name: 'churn' | 'touching_commits' | 'contributor_count' | 'recency_days';
   value: number | null; share_exceeded: number | null; missing_reason: string | null }
 export interface PriorityWarning { code: string; reason: string }
@@ -311,7 +313,7 @@ export async function fetchReviewPriority(options: ClientOptions, scanId: string
     if (!response.ok) { return undefined; }
     const value: unknown = await response.json();
     requireValid(object(value) && value.scan_id === scanId && value.status === 'evaluated_ranking_holdout_v6' &&
-      value.policy === 'within_repo_top20_log_churn_v3' && value.official_risk_score_enabled === false &&
+      value.policy === 'within_repo_top20_log_churn_v3' && noScoreClaim(value) &&
       value.probability_available === false && Array.isArray(value.files) && typeof value.flagged === 'number');
     const allowed = new Set(paths);
     const result: ReviewPriority = Object.create(null);
@@ -353,7 +355,7 @@ export async function fetchMlRanking(options: ClientOptions, scanId: string, pat
     if (!response.ok) { return undefined; }
     const v: unknown = await response.json();
     requireValid(object(v) && v.scan_id === scanId && v.status === 'experimental_ml_ranking' && v.official === false &&
-      v.official_risk_score_enabled === false && v.model === 'gira-rank-v6' && typeof v.model_sha256 === 'string' &&
+      noScoreClaim(v) && v.model === 'gira-rank-v6' && typeof v.model_sha256 === 'string' &&
       /^[0-9a-f]{64}$/.test(v.model_sha256) && Array.isArray(v.files) && Array.isArray(v.unscored_files) &&
       Number.isSafeInteger(v.flagged) && Number.isSafeInteger(v.total) && v.total === v.files.length && object(v.evidence) &&
       finite(v.evidence.recall_at_20pct) && finite(v.evidence.churn_recall_at_20pct) && Array.isArray(v.evidence.delta_ci95) &&
@@ -389,7 +391,7 @@ export async function fetchMlRanking(options: ClientOptions, scanId: string, pat
   finally { clearTimeout(timer); }
 }
 
-/** Rule-based Code Health (code-health-rules-v1, 1-10) and hotspots. Not a probability and never a risk_score. */
+/** FR-07: rule-based Code Health (code-health-rules-v1, 1-10) and hotspots. Not a probability. */
 export const HEALTH_RULES = ['COMPLEX_FUNCTION', 'LONG_FUNCTION', 'DEEP_NESTING', 'MANY_PARAMETERS', 'LARGE_FILE', 'MANY_COMPLEX_FUNCTIONS'] as const;
 export type HealthRule = typeof HEALTH_RULES[number];
 export type HealthFinding = { rule_id: HealthRule; penalty: number; value: number; threshold: number; function: string | null; line: number | null };
@@ -411,7 +413,7 @@ export async function fetchCodeHealth(options: ClientOptions, scanId: string, pa
     if (!response.ok) { return undefined; }
     const v: unknown = await response.json();
     requireValid(object(v) && v.scan_id === scanId && v.status === 'rule_based_not_validated' && v.policy === 'code-health-rules-v1' &&
-      (v.hotspot_policy === null || v.hotspot_policy === 'churn-top20-x-health-below-8-v1') && v.official_risk_score_enabled === false &&
+      (v.hotspot_policy === null || v.hotspot_policy === 'churn-top20-x-health-below-8-v1') && noScoreClaim(v) &&
       Number.isSafeInteger(v.hotspots) && Array.isArray(v.files) && Array.isArray(v.unavailable_files));
     const allowed = new Set(paths);
     const files: CodeHealth['files'] = Object.create(null);

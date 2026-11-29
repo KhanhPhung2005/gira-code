@@ -14,7 +14,7 @@ That comparison was made after scoring and was not preregistered
 (outputs/ml_pilot/gira_holdout_v6_2026-11-17/reports/churn_vs_random_v6_posthoc.json), so the status
 says "evaluated", not "validated". The learned rankers rank_v6/rank_v6_szz are not used (verdict FAIL_KEEP_CHURN).
 
-So this module is deterministic, needs no pickle/scikit-learn, and never sets risk_score.
+So this module is deterministic, needs no pickle/scikit-learn, and is never a probability.
 """
 import math
 
@@ -124,7 +124,7 @@ def review_priority(report, budget=BUDGET):
         row["priority"] = "top" if rank <= flagged else "normal"
         row["percentile"] = round(rank / total, 6)
     return {"status": STATUS, "policy": POLICY, "budget": budget, "total": total, "flagged": flagged,
-            "official_risk_score_enabled": False, "probability_available": False,
+            "probability_available": False,
             "model_reference": MODEL_REFERENCE, "evidence": EVIDENCE,
             "ranking_basis": "churn", "explanation_metrics": [name for name, _ in EXPLAINED_METRICS],
             "missing_churn_files": sum(c is None for c in churns), "files": rows}

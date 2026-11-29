@@ -40,9 +40,9 @@ export const DiagnosticsView: React.FC<DiagnosticsProps> = ({ onRescan }) => {
     {
       id: 3,
       type: 'caution',
-      title: 'Uncalibrated Model Probability Wording',
+      title: 'Rule-Based Code Health Wording',
       code: 'NFR_06_UNCALIBRATED',
-      desc: 'Risk score 0.84 indicates review priority ranking signal, not certified probability of defect occurrence.',
+      desc: 'Code Health 3.2/10 is a rule-based maintainability score, not a probability of defect occurrence.',
       scope: 'ml/inference',
       time: '14:22:06'
     },
@@ -127,7 +127,7 @@ export const DiagnosticsView: React.FC<DiagnosticsProps> = ({ onRescan }) => {
             Analysis Integrity & CodeLens Policy
           </span>
           <p className="text-slate-300 leading-relaxed text-[11px]">
-            CodeLens and AST defect risk heuristics are bound to immutable commit full SHA. When local workspace edits diverge from the scanned commit, stale annotations are automatically flagged and suppressed to avoid inaccurate review suggestions (conforming to FR-16 & NFR-03).
+            CodeLens annotations and Code Health findings are bound to immutable commit full SHA. When local workspace edits diverge from the scanned commit, stale annotations are automatically flagged and suppressed to avoid inaccurate review suggestions (conforming to FR-16 & NFR-03).
           </p>
         </div>
       </div>

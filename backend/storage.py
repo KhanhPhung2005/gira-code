@@ -8,6 +8,15 @@ import sqlite3
 from backend.extraction import ExtractionError
 
 
+def without_legacy_fields(result):
+    # Scans stored before risk_score was removed carry "risk_score": null on every file; drop it so the current
+    # contracts (extra="forbid") still accept those reports.
+    for item in result.get('files') or ():
+        if isinstance(item, dict):
+            item.pop('risk_score', None)
+    return result
+
+
 def outside_repository(path: Path, repository: Path) -> Path:
     path = path.expanduser().resolve()
     if path == repository.resolve() or repository.resolve() in path.parents:
@@ -140,7 +149,7 @@ class ScanStore:
         if row is None:
             return None
         return {**dict(row), 'status': json.loads(row['status_json']),
-                'result': json.loads(row['result_json']) if row['result_json'] else None,
+                'result': without_legacy_fields(json.loads(row['result_json'])) if row['result_json'] else None,
                 'request': json.loads(row['request_json'])}
 
     def reusable(self, repository_id, cache_key, warnings):

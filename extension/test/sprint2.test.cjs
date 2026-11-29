@@ -10,7 +10,7 @@ function report() {
     configuration: { history_scope: 'all', history_policy: 'first-parent-rename50-v1', function_policy: 'python-ast-decisions-v1' },
     files: [{ path: 'sample.py', added_lines: null, deleted_lines: null, churn: null, relative_churn: null,
       touching_commits: null, change_frequency: null, contributor_count: null, file_age_days: null, recency_days: null,
-      loc: 2, executable_loc: 2, function_count: 1, max_complexity: 1, risk_score: null,
+      loc: 2, executable_loc: 2, function_count: 1, max_complexity: 1,
       missing_flags: Object.fromEntries(['added_lines', 'deleted_lines', 'churn', 'relative_churn', 'touching_commits', 'change_frequency', 'contributor_count', 'file_age_days', 'recency_days'].map(k => [k, 'SHALLOW_HISTORY'])),
       functions: [{ file_path: 'sample.py', qualified_name: '<script>alert(1)</script>', start_line: 1, end_line: 2, raw_complexity: 1 }] }],
   };
@@ -33,6 +33,7 @@ test('Sprint 2 rejects missing reasons, invalid metrics and function ranges', ()
     value => value.files[0].functions[0].end_line = 0,
     value => value.files[0].functions[0].file_path = 'another.py',
     value => value.files[0].risk_score = 0.4,
+    value => value.files[0].risk_score = null,
   ]) {
     const value = report(); mutate(value);
     assert.throws(() => parseSprint2Result(value, 's', 'r', 'a'.repeat(40)), error => error.code === 'INVALID_RESPONSE');

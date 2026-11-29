@@ -29,7 +29,7 @@ Khi chọn **GitHub URL**, backend tải lịch sử đầy đủ của repo pub
    - tỷ lệ file của repo sẽ có bug-fix trong 90 ngày tới, kèm khoảng 90%;
    - xác suất từng file, kèm khoảng 90%.
 
-   Các giá trị hiện kèm nhãn **ĐÃ KIỂM ĐỊNH TRÊN HOLDOUT v5**. Nhãn phụ "Chờ tái tạo trên máy nhóm" còn hiện cho tới khi H5 đạt. `risk_score` chính thức vẫn là `null`.
+   Các giá trị hiện kèm nhãn **ĐÃ KIỂM ĐỊNH TRÊN HOLDOUT v5**. Nhãn phụ "Chờ tái tạo trên máy nhóm" còn hiện cho tới khi H5 đạt.
 
 ## 3. Trạng thái kiểm định
 
@@ -46,11 +46,7 @@ Khi chọn **GitHub URL**, backend tải lịch sử đầy đủ của repo pub
   python reproduce_v5.py D:\CAPSTONE\datasets\external\v5_repos
   ```
   Kết quả cần là `"verdict": "REPRODUCED"` trong `reports\repro_v5.json`.
-- Để bật `risk_score` chính thức còn cần pilot với ít nhất 3 repo thật của nhóm (giao thức v4 §6).
-- **Cập nhật 19/11/2026 (FR-07):** giao thức pilot và công cụ ở `D:\CAPSTONE\outputs\ml_pilot\gira_risk_score_pilot_2026-11-19\` (đọc `HUONG_DAN_PILOT_RISK_SCORE.md`). Endpoint `defect-probability` nay luôn trả `risk_score` cho từng file:
-  - Không có manifest PASS: `risk_score = null`, `risk_score_reason = "PILOT_NOT_PASSED"`.
-  - File test, docs, script nằm trong `unscored_files` với lý do `OUT_OF_SCOPE`.
-  - Khi chạy backend với `--risk-score-enablement <risk_score_enablement.json>` hợp lệ: `risk_score` = xác suất v5, `official_risk_score_enabled = true`, kèm metadata (model, sha256 tham số, sha256 manifest, số repo pilot). Manifest sai thì backend không khởi động.
+- **Cập nhật 29/11/2026:** `risk_score` đã bị gỡ khỏi dự án. Endpoint `defect-probability` chỉ trả xác suất v5 và khoảng 90% cho từng file. File test, docs, script nằm trong `unscored_files` dạng `{"path", "reason": "OUT_OF_SCOPE"}`. Nhãn có `permission = "research"` còn sót trong database cũ bị bỏ qua.
 
 ## 4. API mới (cần session token như các route khác)
 

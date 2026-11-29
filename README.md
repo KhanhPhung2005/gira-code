@@ -79,8 +79,7 @@ python -m backend.sprint2_api --repository <git-root-can-quet> --pilot-model D:\
 
 Sau khi quét bằng extension hoặc API, gọi
 `GET /api/v1/scans/{scan_id}/pilot-scores` với cùng Bearer token. Endpoint riêng trả
-`pilot_score` cho từng file và `status=pilot_not_validated`; `/result` và trường
-`risk_score` tiếp tục giữ nguyên. Nếu không truyền `--pilot-model`, route pilot không
+`pilot_score` cho từng file và `status=pilot_not_validated`; `/result` không thay đổi. Nếu không truyền `--pilot-model`, route pilot không
 được bật. Service kiểm hash artifact với manifest, feature schema/thứ tự và phiên bản
 scikit-learn lúc khởi động; không tải model nhận qua request. Chỉ cho điểm khi history
 đầy đủ. Điểm pilot chưa được temporal test hoặc calibration, không diễn giải như xác

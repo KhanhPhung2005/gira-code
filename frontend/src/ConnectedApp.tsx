@@ -8,7 +8,7 @@ type FileRow = {
   churn: number | null; touching_commits: number | null; contributor_count: number | null;
   loc?: number | null; relative_churn?: number | null; max_complexity?: number | null;
   function_count?: number | null; function_analysis_status?: string;
-  missing_flags?: Record<string, string>; risk_score: null;
+  missing_flags?: Record<string, string>;
 };
 type FunctionRow = { file_path: string; qualified_name: string; start_line: number;
   end_line: number; raw_complexity: number | null; priority_percentile: number | null;
@@ -36,8 +36,7 @@ type HostMessage =
   | { command: 'repository'; status: RepositoryState['status']; workspacePath?: string; endpoint?: string;
       rootPath?: string; branch?: string | null; fullCommitHash?: string; shallow?: boolean;
       configuration?: RepositoryState['configuration']; warnings?: RepositoryState['warnings']; pilotModelEnabled?: boolean;
-      probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean; riskScoreEnabled?: boolean | null;
-      riskScorePolicy?: string | null }
+      probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean }
   | { command: 'scanning'; revision: string }
   | { command: 'configuredRevision'; revision: string }
   | { command: 'progress'; message: string; percent: number | null }
@@ -56,8 +55,7 @@ type Candidates = { github_repository: string | null; lookback_days: number; req
   complete: boolean; commits: Candidate[] };
 type Probability = { reproduction_h5: string; horizon_days: number; labels_used: number; product_files: number; excluded_files: number;
   repository_rate: { estimate: number; interval90: [number, number]; past_quarter_rates: number[]; missed_fix_rate: number };
-  official_risk_score_enabled: boolean; risk_score: { enabled: boolean; policy: string; pilot_repos?: number; reason?: string };
-  files: Array<{ path: string; churn: number | null; probability: number; interval90: [number, number]; risk_score: number | null }> };
+  files: Array<{ path: string; churn: number | null; probability: number; interval90: [number, number] }> };
 type LabelMessage =
   | { command: 'bugfixCandidates'; scanId: string; candidates: Candidates }
   | { command: 'labelsError'; scanId?: string; message: string }

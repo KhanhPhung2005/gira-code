@@ -1,4 +1,4 @@
-"""Code Health (code-health-rules-v1): rule-based 1-10 score and hotspots; never a probability or risk_score."""
+"""Code Health (code-health-rules-v1, FR-07): rule-based 1-10 score and hotspots; never a probability."""
 import textwrap
 
 from backend.code_health import HOTSPOT_POLICY, POLICY, STATUS, code_health, file_health
@@ -71,17 +71,17 @@ def test_hotspot_needs_churn_top_and_health_below_eight():
     assert by["b.py"]["hotspot"] is False       # top churn but healthy
     assert by["c.py"]["hotspot"] is False       # low health but not top churn
     assert out["unavailable_files"] == [{"path": "d.py", "reason": "SOURCE_UNAVAILABLE"}]
-    assert out["hotspots"] == 1 and out["status"] == STATUS and out["official_risk_score_enabled"] is False
+    assert out["hotspots"] == 1 and out["status"] == STATUS and "official_risk_score_enabled" not in out
     no_history = code_health(report, sources, None)
     assert no_history["hotspot_policy"] is None and all(f["hotspot"] is None for f in no_history["files"])
 
 
-def test_code_health_route_scores_every_scanned_file_and_never_sets_risk_score(service):  # noqa: F811
+def test_code_health_route_scores_every_scanned_file(service):  # noqa: F811
     client, url, _ = service()
     report = client.get(url + "/result").json()
     data = client.get(url + "/code-health").json()
     assert data["policy"] == POLICY and data["hotspot_policy"] == HOTSPOT_POLICY and data["status"] == STATUS
-    assert data["official_risk_score_enabled"] is False
+    assert not any("risk_score" in key for key in data)
     scored = {f["path"] for f in data["files"]} | {u["path"] for u in data["unavailable_files"]}
     assert scored == {f["path"] for f in report["files"]}
     assert all(1 <= f["score"] <= 10 and f["hotspot"] in (True, False) for f in data["files"])

@@ -10,7 +10,7 @@ repositories (szz-fragment-bugfix-90d-v6-r123). For one scan it:
 
 Holdout v6 (1,499 files, 87 positives, 10 repos): recall@20% 0.621 versus 0.586 for the churn rule, difference
 +0.034 with 95% CI [-0.022, +0.098]. That is not a proven improvement (verdict FAIL_KEEP_CHURN), so this ranking is
-served as EXPERIMENTAL next to the official churn ranking and never replaces it or sets risk_score.
+served as EXPERIMENTAL next to the official churn ranking and never replaces it.
 
 Stdlib only; deterministic.
 """
@@ -121,5 +121,5 @@ def ml_ranking(report, model=None, budget=BUDGET):
     return {"status": STATUS, "policy": POLICY, "model": model["model"], "model_sha256": MODEL_SHA256,
             "label_policy": model.get("label_policy"), "features": model["features"], "weights": weights,
             "budget": budget, "total": len(rows), "flagged": flagged, "official": False,
-            "official_ranking": "within_repo_top20_log_churn_v3", "official_risk_score_enabled": False,
+            "official_ranking": "within_repo_top20_log_churn_v3",
             "evidence": EVIDENCE, "files": rows, "unscored_files": unscored}
