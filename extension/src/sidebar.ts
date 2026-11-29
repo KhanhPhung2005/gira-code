@@ -30,8 +30,9 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private render(view: vscode.WebviewView): void {
+    // 'ranking' = rankings of the last scan are shown; 'available' = the backend can rank, nothing scanned yet.
     const L = { noWorkspace: 'No workspace open', ranking: 'Churn (official) + ML rank_v6 (experimental)',
-      pilot: 'Unvalidated pilot', off: 'Probability off' };
+      available: 'Rankings ready: scan to view', pilot: 'Unvalidated pilot', off: 'ML ranking unavailable' };
     const nonce = Math.random().toString(36).slice(2);
     view.webview.options = { enableScripts: true };
     view.webview.html = `<!doctype html><html lang="en"><head><meta charset="UTF-8">
@@ -59,7 +60,7 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
       document.getElementById('report-state').textContent=m.files==null?'—':m.files+' FILES';
       document.getElementById('inspection-state').textContent=m.functions==null?'—':m.functions+' FUNCS';
       document.getElementById('diagnostics-state').textContent=m.warnings+' ISSUES';
-      document.getElementById('ml-state').textContent=m.ml==='ranking'?L.ranking:m.ml==='pilot'?L.pilot:L.off;}});
+      document.getElementById('ml-state').textContent=m.ml==='ranking'?L.ranking:m.ml==='available'?L.available:m.ml==='pilot'?L.pilot:L.off;}});
       vscode.postMessage({command:'ready'});</script></body></html>`;
   }
 }

@@ -39,7 +39,7 @@ test('Inspector sidebar navigates and host sends repository metadata without tok
     ({ activate } = require(modulePath));
   } finally { Module._load = originalLoad; }
   global.fetch = async url => ({ ok: true, status: 200, json: async () =>
-    url.endsWith('/health') ? { status: 'ready', engine_mode: 'git-python-sprint2', pilot_model_enabled: false } :
+    url.endsWith('/health') ? { status: 'ready', engine_mode: 'git-python-sprint2', pilot_model_enabled: false, ml_ranking: 'experimental' } :
       { root_path: 'D:\\repo', full_commit_hash: 'a'.repeat(40), branch: 'main', shallow: false,
         configuration: { exclusions: ['.venv'], max_files: 2000 }, warnings: [] } });
   try {
@@ -62,6 +62,9 @@ test('Inspector sidebar navigates and host sends repository metadata without tok
     sidebarProvider.resolveWebviewView({ webview: sidebarWebview });
     await sidebarReceive({ command: 'ready' });
     assert.ok(sidebarMessages.some(message => message.command === 'workspace' && message.path === 'D:\\repo'));
+    // Before any scan the sidebar says the rankings are ready, not that a ranking is being shown.
+    assert.equal(sidebarMessages.filter(message => message.command === 'state').at(-1).ml, 'available');
+    assert.match(sidebarWebview.html, /Rankings ready: scan to view/);
     await sidebarReceive({ command: 'navigate', tab: 'inspection' });
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(panelMessages.at(-1), { command: 'navigate', tab: 'inspection' });

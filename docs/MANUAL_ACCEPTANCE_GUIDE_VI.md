@@ -1,4 +1,4 @@
-# Hướng dẫn kiểm thử thủ công GIRA 0.2.9 (Manual Acceptance)
+# Hướng dẫn kiểm thử thủ công GIRA 0.3.0 (Manual Acceptance)
 
 Mục tiêu: chứng minh trên **máy nhóm (Windows)** rằng mọi chức năng ghi "Implemented" trong Proposal v1.2 chạy đúng. Mỗi test case cần có **ảnh chụp màn hình** và **kết quả Pass/Fail**, ghi vào file Test Case.
 
@@ -25,13 +25,13 @@ git log --oneline -1
 cd extension; npm test; cd ..
 ```
 - [ ] Ghi lại **mã commit** đang test: `________`. Mọi bằng chứng gắn với commit này.
-- [ ] pytest: khoảng `255 passed, 2 skipped`, không có `failed`.
+- [ ] pytest: khoảng `267 passed, 2 skipped`, không có `failed`.
 - [ ] npm test: `# pass 91`, `# fail 0`.
 - 📸 Chụp `TC_ACC_00_tests.png`, gồm cả 3 lệnh và kết quả.
 
 ### 0.3 Cài extension
 ```powershell
-code --install-extension D:\CAPSTONE\outputs\gira-0.2.9-code-warnings.vsix --force
+code --install-extension D:\CAPSTONE\outputs\gira-0.3.0-code-warnings.vsix --force
 ```
 Mở VS Code, bấm `Ctrl+Shift+P`, chọn **Developer: Reload Window**.
 
@@ -69,7 +69,7 @@ Mỗi test case gồm: **Bước làm**, **Kết quả mong đợi**, **Ảnh c�
   - **Defect probability v5: ON**
   - **ML ranking rank_v6: EXPERIMENTAL · toggle in report**
 - **Không** có dòng nào về Risk score (đã ẩn, xem TC_ACC_16).
-- Sidebar hiện **Churn (official) + ML rank_v6 (experimental)**.
+- Sidebar mục ML hiện **Rankings ready: scan to view** khi chưa scan, và **Churn (official) + ML rank_v6 (experimental)** sau khi scan.
 
 📸 `TC_ACC_01_setup.png`. **Che token** nếu nó lộ trên ảnh.
 
@@ -321,7 +321,7 @@ File có sẵn: `D:\CAPSTONE\Tài Liệu\C1_TestCase_Sprint*.xlsx`. Các cột g
    - **Actual Result:** điều bạn thấy thật, kèm tên ảnh.
    - **Result:** Pass hoặc Fail.
    - **Test Date:** ngày chạy.
-3. Ở phần thông tin chung, ghi **mã commit** và **phiên bản VSIX** (0.2.9).
+3. Ở phần thông tin chung, ghi **mã commit** và **phiên bản VSIX** (0.3.0).
 
 > ⚠️ File `C1_TestCase_Sprint3_V1.0_.xlsx` hiện mô tả mô hình **Random Forest 12 đặc trưng**. Mô hình này **không được dùng** trong bản hiện tại: RF không vượt churn, và schema hiện là 13 đặc trưng. Cần sửa các case đó thành **Not applicable / superseded** kèm lý do, hoặc thay bằng case cho churn ranking, v5 và rank_v6. Nếu không, hội đồng sẽ thấy Test Case mâu thuẫn với Proposal.
 

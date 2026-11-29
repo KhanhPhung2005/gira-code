@@ -112,3 +112,19 @@ def test_ml_ranking_route(tmp_path, monkeypatch):
         assert client.get(url + "/result").json() == before  # the scan report is not changed
         assert client.get(url + "/ml-ranking", headers={"Authorization": "Bearer wrong"}).status_code == 401
         assert client.get("/api/v1/scans/missing/ml-ranking").status_code == 404
+
+
+def test_health_reports_whether_rank_v6_can_serve(tmp_path, monkeypatch):
+    """/health must not advertise the ML ranking when the frozen model failed to load (route answers 500)."""
+    from backend import scoring_routes
+    repo = tmp_path / "repo"
+    make_repo(repo)
+    with TestClient(create_app(repo, "t", tmp_path / "ok.sqlite3"), headers={"Authorization": "Bearer t"}) as client:
+        assert client.get("/api/v1/health").json()["ml_ranking"] == "experimental"
+
+    def broken():
+        raise MlRankingError("MODEL_CHANGED", "The frozen rank_v6 model does not match its SHA-256.", 500)
+    monkeypatch.setattr(scoring_routes, "load_ml_model", broken)
+    with TestClient(create_app(repo, "t", tmp_path / "broken.sqlite3"), headers={"Authorization": "Bearer t"}) as client:
+        assert client.get("/api/v1/health").json()["ml_ranking"] == "unavailable"
+        assert client.get("/api/v1/scans/missing/ml-ranking").status_code == 500

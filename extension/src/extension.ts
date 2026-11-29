@@ -95,7 +95,7 @@ export function activate(context: vscode.ExtensionContext): void {
         riskScorePolicy: typeof health.risk_score_policy === 'string' ? health.risk_score_policy : null });
       sidebar.post({ command: 'state', scanning, hasResult: !!previous, files: previous?.result.files.length ?? null,
         functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0,
-        ml: mlState !== 'off' ? mlState : health.ml_ranking === 'experimental' ? 'ranking' : health.pilot_model_enabled === true ? 'pilot' : 'off' });
+        ml: mlState !== 'off' ? mlState : health.ml_ranking === 'experimental' ? 'available' : health.pilot_model_enabled === true ? 'pilot' : 'off' });
     } catch {
       panel.post({ command: 'repository', status: 'offline', workspacePath, endpoint });
     } finally { clearTimeout(timeout); }
