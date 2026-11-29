@@ -148,3 +148,11 @@ def test_health_reports_risk_score_off_without_a_manifest(research_service):
     client, _ = research_service
     health = client.get("/api/v1/health").json()
     assert health["official_risk_score"] is False and health["risk_score_policy"] is None
+
+
+def test_research_mode_refuses_a_push_permission_checker(tmp_path):
+    """Research mode must record 'research', so a normal (push) checker is a configuration error."""
+    from backend.bugfix_labels import GitHubPermissionChecker
+    with pytest.raises(ValueError, match="ResearchLabelChecker"):
+        create_app(tmp_path / "repo", "t", tmp_path / "db.sqlite3", research_labeling=True,
+                   label_checker=GitHubPermissionChecker())

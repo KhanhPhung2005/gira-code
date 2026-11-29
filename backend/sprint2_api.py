@@ -57,6 +57,11 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     # Pilot amendment A1: research labels (no push permission) must never feed an official risk_score.
     if research_labeling and risk_score_enablement is not None:
         raise ValueError('--research-labeling cannot be combined with --risk-score-enablement')
+    if research_labeling and label_checker is not None:
+        from backend.research_labeling import ResearchLabelChecker
+        if not isinstance(label_checker, ResearchLabelChecker):
+            # Another checker would record push/maintain/admin levels while the service reports research mode.
+            raise ValueError('research labeling needs a ResearchLabelChecker')
     # FR-07: official risk_score only with a verified pilot PASS manifest; an invalid manifest stops startup.
     from backend.risk_scoring import load_enablement
     risk_enablement = load_enablement(risk_score_enablement) if risk_score_enablement is not None else None
@@ -108,6 +113,9 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                               'workspace_differs': any(w['code'] == 'WORKSPACE_REVISION_DIFFERS' for w in warnings)})
         return sha, warnings, key
 
+    # Set once the scoring routes have loaded (or failed to load) the frozen rank_v6 model.
+    ml_ranking_state = {'value': 'unavailable'}
+
     @app.get('/api/v1/health')
     @app.get('/api/v2/health')
     def health(request: Request):
@@ -115,7 +123,7 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                     engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA,
                     pilot_model_enabled=pilot_scorer is not None,
                     # What the dashboard really runs: v5 probability and the pinned rank_v6 ML ranking.
-                    defect_probability=probability_mode, ml_ranking='experimental',
+                    defect_probability=probability_mode, ml_ranking=ml_ranking_state['value'],
                     labeling_mode='research' if research_labeling else 'push',
                     # FR-07: official risk_score only with a verified pilot PASS manifest.
                     official_risk_score=risk_enablement is not None,
@@ -161,7 +169,9 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     @app.post('/api/v1/scans')
     @app.post('/api/v2/scans')
     def submit(body: Sprint2Request, background: BackgroundTasks, request: Request):
-        prefix = '/api/' + request.url.path.split('/api/')[1].split('/')[0]
+        # Mounted GitHub sessions run under /github/<session>; returned URLs must keep that prefix,
+        # otherwise a client that follows status_url polls the bound local repository instead.
+        prefix = request.scope.get('root_path', '') + '/api/' + request.url.path.split('/api/')[1].split('/')[0]
         if body.repository_id != repository_id:
             return fail('REPOSITORY_MISMATCH', 'This service only scans its bound repository.')
         try:
@@ -350,7 +360,7 @@ def create_app(repository: Path, token: str, database: Path | None = None,
         factory = partial(create_app, probability_mode=probability_mode, risk_score_enablement=risk_score_enablement)
         install_github_routes(app, token, database.parent / "github", config, factory, pilot_model)
     from backend.scoring_routes import register_scoring_routes
-    register_scoring_routes(app, store, repository_id, pilot_scorer)
+    ml_ranking_state['value'] = 'experimental' if register_scoring_routes(app, store, repository_id, pilot_scorer) else 'unavailable'
     from backend.label_routes import register_label_routes
     if research_labeling and label_checker is None:
         from backend.research_labeling import ResearchLabelChecker

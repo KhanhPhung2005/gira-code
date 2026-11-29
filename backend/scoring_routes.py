@@ -88,3 +88,5 @@ def register_scoring_routes(app, store, repository_id, pilot_scorer, limits=None
                     status="pilot_not_validated", feature_schema_version=FEATURE_SCHEMA,
                     model_sha256=pilot_scorer.artifact_sha256,
                     ranking_policy="pilot_score_desc_path_asc_v1", **page)
+
+    return ml_model is not None  # /health reports whether the rank_v6 route can actually serve
