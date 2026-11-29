@@ -11,7 +11,7 @@ Bắt đầu từ 10 điểm, trừ điểm theo từng quy tắc, chặn trong 
 
 | Quy tắc | Số đo | Ngưỡng → trừ |
 |---|---|---|
-| `COMPLEX_FUNCTION` | Độ phức tạp cyclomatic cao nhất của một hàm (lấy từ kết quả scan) | ≥ 10 → −1; ≥ 15 → −2; ≥ 25 → −3 |
+| `COMPLEX_FUNCTION` | Độ phức tạp cyclomatic (McCabe [1]) cao nhất của một hàm (lấy từ kết quả scan) | ≥ 10 → −1; ≥ 15 → −2; ≥ 25 → −3 |
 | `LONG_FUNCTION` | Số dòng của hàm dài nhất | ≥ 51 → −1; ≥ 101 → −2; ≥ 201 → −3 |
 | `DEEP_NESTING` | Số cấp lồng `if/for/while/try/with/match` sâu nhất trong một hàm (`elif` không tính thêm cấp) | ≥ 4 → −1; ≥ 6 → −2 |
 | `MANY_PARAMETERS` | Số tham số nhiều nhất của một hàm (không tính `self`/`cls`) | ≥ 6 → −0,5; ≥ 9 → −1 |
@@ -19,6 +19,14 @@ Bắt đầu từ 10 điểm, trừ điểm theo từng quy tắc, chặn trong 
 | `MANY_COMPLEX_FUNCTIONS` | Số hàm có độ phức tạp ≥ 10 | ≥ 3 → −1; ≥ 6 → −2 |
 
 Mức: **healthy** (≥ 8), **warning** (4 đến dưới 8), **alert** (< 4).
+
+**Nguồn gốc các ngưỡng**
+- **Độ phức tạp** theo định nghĩa của McCabe [1]: với chương trình có cấu trúc, độ phức tạp cyclomatic bằng **số điểm quyết định + 1**.
+  - GIRA tính đúng như vậy trong `backend/static_python.py` (lớp `Decisions`). Các điểm quyết định gồm `if`, biểu thức `if`, `for`, `while`, `except`, `assert`, các toán tử `and`/`or` và điều kiện trong comprehension. Đơn vị được ghi là `decision_count_plus_one`.
+  - Ngưỡng **10** là giới hạn trên mà McCabe đề xuất cho một module. Ông gọi đó là con số hợp lý, không phải con số tuyệt đối.
+  - Các mức **15** và **25** là mức nặng hơn do nhóm đặt. Ngưỡng 15 cũng là mặc định của cảnh báo `GIRA_COMPLEX_FUNCTION`.
+- **Các ngưỡng còn lại** (độ dài hàm, độ sâu lồng, số tham số, kích thước file, số hàm phức tạp) **không** đến từ McCabe. Đó là quy ước bảo trì phổ biến mà nhóm chọn, ví dụ mặc định của các linter Python.
+- Mọi ngưỡng đều được khóa phiên bản (`code-health-rules-v1`) và **chưa được hiệu chỉnh bằng dữ liệu lỗi**.
 
 File không phân tích được cú pháp, hoặc không đọc được blob, thì **không có điểm**. Những file này được liệt kê trong `unavailable_files` kèm lý do.
 
@@ -63,3 +71,6 @@ Phía backend giữ nguyên (`risk_scoring.py`, `research_labeling.py` và `--ri
 - `extension/test/code-health.test.cjs`: 3 test (kiểm tra hợp đồng dữ liệu và từ chối payload sai, CSV v4, dòng ngữ cảnh).
 - Toàn bộ: pytest 263 passed / 2 skipped; extension 99/99; frontend tsc không lỗi.
 - Nghiệm thu thủ công: **TC_ACC_16** trong `MANUAL_ACCEPTANCE_GUIDE_VI.md`.
+
+## Tài liệu tham khảo
+[1] T. J. McCabe, "A complexity measure," *IEEE Transactions on Software Engineering*, vol. SE-2, no. 4, pp. 308–320, 1976. doi:10.1109/TSE.1976.233837.
