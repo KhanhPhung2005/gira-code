@@ -9,6 +9,13 @@ import { GiraStatusBar } from './status';
 import { AnnotationController } from './editorAnnotations';
 import { CodeWarnings } from './codeWarnings';
 import { fileContexts } from './fileContext';
+import { BackendManager } from './backendLauncher';
+
+let backend: BackendManager | undefined;
+
+export function deactivate(): Promise<void> | undefined {
+  return backend?.stop();
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('GIRA');
@@ -27,6 +34,55 @@ export function activate(context: vscode.ExtensionContext): void {
   const statusBar = typeof vscode.window.createStatusBarItem === 'function' ? new GiraStatusBar(context.secrets) : undefined;
   if (statusBar) { context.subscriptions.push(statusBar); }
   context.subscriptions.push(output, { dispose: () => { active?.abort(); panel?.dispose(); } });
+
+  // The extension starts the bundled backend itself (gira.backend.autoStart). Test hosts without global storage skip it.
+  const backendOutput = context.globalStorageUri ? vscode.window.createOutputChannel('GIRA Backend') : undefined;
+  backend = context.globalStorageUri && backendOutput ? new BackendManager({
+    storageDir: context.globalStorageUri.fsPath,
+    backendRoot: join(context.extensionPath, 'backend-bundle'),
+    secrets: context.secrets,
+    log: line => backendOutput.appendLine(line),
+    pythonPath: () => vscode.workspace.getConfiguration('gira').get<string>('pythonPath', '') || undefined,
+  }) : undefined;
+  if (backendOutput) { context.subscriptions.push(backendOutput, { dispose: () => { void backend?.stop(); } }); }
+
+  function autoStartFor(folderPath: string | undefined): string | undefined {
+    const config = vscode.workspace.getConfiguration('gira');
+    if (!backend || !folderPath || !vscode.workspace.isTrusted || config.get<string>('mode', 'service') === 'stub'
+        || !config.get<boolean>('backend.autoStart', true)) { return; }
+    return normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765'));
+  }
+
+  /** Starts (or reuses) the backend for this folder. Returns false only when auto-start was attempted and failed. */
+  async function ensureBackend(folderPath: string | undefined, interactive: boolean, restart = false): Promise<boolean> {
+    let endpoint: string | undefined;
+    try { endpoint = autoStartFor(folderPath); } catch { return true; }  // invalid serviceUrl is reported by the caller
+    if (!endpoint || !backend) { return true; }
+    const manager = backend, target = endpoint;
+    try {
+      const outcome = await vscode.window.withProgress({
+        location: interactive ? vscode.ProgressLocation.Notification : vscode.ProgressLocation.Window, title: 'GIRA: Starting backend…',
+      }, () => restart ? manager.restart(target, folderPath!) : manager.ensure(target, folderPath!));
+      if (outcome === 'started') { void statusBar?.refresh(); }
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      backendOutput?.appendLine(message);
+      if (interactive) {
+        void vscode.window.showErrorMessage(`GIRA: ${message}`, 'Show log').then(choice => { if (choice) { backendOutput?.show(); } });
+      }
+      return false;
+    }
+  }
+  context.subscriptions.push(vscode.commands.registerCommand('gira.restartBackend', async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (!folder) { void vscode.window.showWarningMessage('GIRA: Open a Git root folder first.'); return; }
+    if (!autoStartFor(folder.uri.fsPath)) { void vscode.window.showWarningMessage('GIRA: Turn on gira.backend.autoStart (and service mode) to let GIRA manage the backend.'); return; }
+    if (await ensureBackend(folder.uri.fsPath, true, true)) {
+      void vscode.window.showInformationMessage('GIRA: Backend restarted.');
+      void refreshContext();
+    }
+  }));
   // PB16 editor decorations/hovers; test stubs of `vscode` may not provide the decoration API.
   const annotations = typeof vscode.window.createTextEditorDecorationType === 'function' ? new AnnotationController() : undefined;
   if (annotations) { context.subscriptions.push(annotations); }
@@ -64,6 +120,7 @@ export function activate(context: vscode.ExtensionContext): void {
     let endpoint: string;
     try { endpoint = normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765')); }
     catch { panel.post({ command: 'repository', status: 'invalid_config', workspacePath }); return; }
+    await ensureBackend(workspacePath || undefined, false);
     const token = await context.secrets.get(`session:${endpoint}`);
     if (!token) { panel.post({ command: 'repository', status: 'missing_token', workspacePath, endpoint }); return; }
     const controller = new AbortController();
@@ -102,6 +159,19 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
     if (event.affectsConfiguration('gira.revision')) { void refreshContext(); }
   }));
+  const startForWorkspace = () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (folder?.uri.scheme === 'file') { void ensureBackend(folder.uri.fsPath, false).then(() => refreshContext()); }
+  };
+  if (backend) {
+    startForWorkspace();
+    if (typeof vscode.workspace.onDidChangeWorkspaceFolders === 'function') {
+      context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(startForWorkspace));
+    }
+    if (typeof vscode.workspace.onDidGrantWorkspaceTrust === 'function') {
+      context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(startForWorkspace));
+    }
+  }
 
   async function sessionToken(endpoint: string, replace = false): Promise<string | undefined> {
     const key = `session:${endpoint}`;
@@ -156,6 +226,8 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage('GIRA: A real scan needs a trusted local workspace.'); return;
       }
       const endpoint = stub ? '' : normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765'));
+      // A GitHub URL scan runs on the backend of the open workspace, so it is started for that folder too.
+      if (!stub && !await ensureBackend((folder ?? folders?.[0])?.uri.fsPath, true)) { return; }
       const token = stub ? '' : await sessionToken(endpoint);
       if (token === undefined) { return; }
       active = new AbortController();
