@@ -26,9 +26,9 @@ const result = {
   feature_schema_version: 'file-python-s2-v4', result_schema_version: 'git-report-s2-v4', history_complete: true,
   configuration: { history_policy: 'first-parent-rename50-scoped-clock-v2', function_policy: 'python-ast-decisions-v1' },
   files: [
-    { path: 'pkg/low.py', added_lines: 1, deleted_lines: 0, churn: 1, touching_commits: 1, contributor_count: 1, loc: 3, risk_score: null, missing_flags: {} },
+    { path: 'pkg/low.py', added_lines: 1, deleted_lines: 0, churn: 1, touching_commits: 1, contributor_count: 1, loc: 3, missing_flags: {} },
     { path: 'weird, "name"\nfile.py', added_lines: 90, deleted_lines: 10, churn: 100, touching_commits: 9, contributor_count: 3, loc: 50,
-      relative_churn: 1.8, risk_score: null, missing_flags: { recency_days: 'NON_MONOTONIC_FILE_HISTORY', churn_x: '=HYPERLINK("http://x")' } },
+      relative_churn: 1.8, missing_flags: { recency_days: 'NON_MONOTONIC_FILE_HISTORY', churn_x: '=HYPERLINK("http://x")' } },
   ],
   functions: [
     { file_path: 'pkg/low.py', qualified_name: 'f', start_line: 1, end_line: 2, raw_complexity: 1, priority_percentile: 0.5, eligibility: 'eligible', reason: null },

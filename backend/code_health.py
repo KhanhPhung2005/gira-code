@@ -1,9 +1,8 @@
 """Code Health (code-health-rules-v1): a rule-based 1-10 maintainability score per Python file, plus hotspots.
 
-This replaces the role risk_score was meant to play in the dashboard ("how worried should I be about this file?")
-with something GIRA can state honestly: a documented rule over measurable code facts, in the style of commercial
-code-health tools. It is NOT a defect probability, it is not validated against bug-fix outcomes, and it never sets
-risk_score. The FR-07 pilot (amendment A1) failed, so no calibrated per-file probability is official.
+FR-07. It answers "how worried should I be about this file?" with something GIRA can state honestly: a documented
+rule over measurable code facts, in the style of commercial code-health tools. It is NOT a defect probability and it
+is not validated against bug-fix outcomes.
 
 Score: start at 10 and subtract the penalties of the rules below; the result is clamped to [1, 10] and rounded to
 one decimal. Each rule looks at the worst function (or the file) and has fixed, versioned thresholds that follow
@@ -168,6 +167,6 @@ def code_health(report, sources, churn_top=None):
                       "churn_top": top, "hotspot": None if top is None else bool(top and result["score"] < HEALTHY)})
     files.sort(key=lambda f: (f["score"], f["path"]))
     return {"status": STATUS, "policy": POLICY, "hotspot_policy": HOTSPOT_POLICY if churn_top is not None else None,
-            "official_risk_score_enabled": False, "levels": {"healthy": HEALTHY, "warning": WARNING},
+            "levels": {"healthy": HEALTHY, "warning": WARNING},
             "thresholds": THRESHOLDS, "hotspots": sum(1 for f in files if f["hotspot"]),
             "files": files, "unavailable_files": unavailable}

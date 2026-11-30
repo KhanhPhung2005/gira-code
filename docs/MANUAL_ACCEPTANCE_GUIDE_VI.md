@@ -1,5 +1,8 @@
 # Hướng dẫn kiểm thử thủ công GIRA 0.3.0 (Manual Acceptance)
 
+> **Cập nhật 29/11/2026:** `risk_score` đã bị gỡ khỏi dự án. Backend không còn `risk_scoring.py`, `research_labeling.py`, cờ `--risk-score-enablement` hay `--research-labeling`. API không còn trường `risk_score`/`official_risk_score_enabled`. FR-07 nay là Code Health và hotspot. Các đoạn nói về risk_score bên dưới chỉ còn giá trị lịch sử.
+
+
 Mục tiêu: chứng minh trên **máy nhóm (Windows)** rằng mọi chức năng ghi "Implemented" trong Proposal v1.2 chạy đúng. Mỗi test case cần có **ảnh chụp màn hình** và **kết quả Pass/Fail**, ghi vào file Test Case.
 
 - Thời gian dự kiến: khoảng 2–3 giờ.

@@ -8,10 +8,13 @@
   "command.toggleAnnotations": "Toggle Editor Annotations",
   "config.apiVersion": "v1: Sprint 2, separate paginated function endpoint. v2: compatible with the old embedded report.",
   "config.mode": "service: real Git scan; stub: Sprint 1 demo.",
-  "config.serviceUrl": "Loopback address of the local backend; never include the token.",
+  "config.serviceUrl": "Loopback address of the local backend; never include the token. The auto-started backend uses this port.",
   "config.annotations": "Show file ranking and function complexity in the editor (only when the file matches the scanned commit).",
   "config.revision": "Git revision to analyze.",
   "config.requestTimeoutMs": "Timeout for each HTTP request (ms).",
   "config.scanTimeoutMs": "Total time to wait for a scan (ms); does not cancel the backend worker.",
-  "config.stubScenario": "Sprint 1 demo response. Scan uses local sample data only."
+  "config.stubScenario": "Sprint 1 demo response. Scan uses local sample data only.",
+  "command.restartBackend": "Restart Backend",
+  "config.backendAutoStart": "Start the bundled local backend automatically for the open Git root (needs Python 3.10+; the first start creates a private environment and downloads packages). Turn off to run the backend yourself.",
+  "config.pythonPath": "Python used to create the backend environment. Empty = auto-detect (py -3 / python3 / python)."
 }

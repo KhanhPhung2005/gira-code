@@ -20,7 +20,7 @@ MVP: Git history -> metrics -> model -> VS Code extension -> report/CSV.
 
 ## Train thử ML từ source (CK-016 pilot)
 
-Trong môi trường Anaconda `gira-ml` dùng Python 3.12, đứng tại thư mục repo này:
+Dùng chung `.venv` Python 3.15 của backend (cùng phiên bản với CI), đứng tại thư mục repo này:
 
 ```powershell
 python -m pip install -r requirements-ml-pilot.txt
@@ -79,8 +79,7 @@ python -m backend.sprint2_api --repository <git-root-can-quet> --pilot-model D:\
 
 Sau khi quét bằng extension hoặc API, gọi
 `GET /api/v1/scans/{scan_id}/pilot-scores` với cùng Bearer token. Endpoint riêng trả
-`pilot_score` cho từng file và `status=pilot_not_validated`; `/result` và trường
-`risk_score` tiếp tục giữ nguyên. Nếu không truyền `--pilot-model`, route pilot không
+`pilot_score` cho từng file và `status=pilot_not_validated`; `/result` không thay đổi. Nếu không truyền `--pilot-model`, route pilot không
 được bật. Service kiểm hash artifact với manifest, feature schema/thứ tự và phiên bản
 scikit-learn lúc khởi động; không tải model nhận qua request. Chỉ cho điểm khi history
 đầy đủ. Điểm pilot chưa được temporal test hoặc calibration, không diễn giải như xác
@@ -91,7 +90,7 @@ suất lỗi đã kiểm chứng.
 Chạy `python tools/build_ml_pilot_bundle.py` từ thư mục repo sau khi có hai workbook
 đã review trong thư mục `../datasets`. Lệnh tạo `../outputs/gira_ml_pilot_portable.zip`
 chứa source train, dữ liệu, thư viện cần cài và hướng dẫn. Giải nén ZIP trên máy khác,
-cài Python 3.12 và làm theo `README.md` trong gói. Không cần Git để train từ hai
+cài Python 3.15 và làm theo `README.md` trong gói. Không cần Git để train từ hai
 workbook đã chuẩn bị; muốn **trích xuất lại feature từ repository** vẫn cần Git và
 repository nguồn. Nếu đã có gói cùng tên, dùng `--destination` với đường dẫn mới để
 không ghi đè dữ liệu cũ. Chỉ chia sẻ workbook trong phạm vi nhóm được phép sử dụng.
@@ -105,7 +104,7 @@ pytest                                          # chạy toàn bộ test
 python backend/scan_history.py <đường-dẫn-repo> [revision]
 ```
 
-Dự án chuẩn nhắm Python 3.12 (xem tài liệu thiết kế).
+Backend và ML offline dùng Python 3.15 (CI cũng chạy 3.15; `requirements-ml-pilot.txt` ghim phiên bản thư viện ML). Người dùng extension chỉ cần Python 3.10 trở lên.
 
 
 Sprint 1 loopback prototype: [API contract and FE fixtures](docs/API_CONTRACT_EXAMPLES.md).

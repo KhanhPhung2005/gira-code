@@ -27,7 +27,7 @@ Cập nhật 22/11/2026.
 Khoảng tin cậy có chứa 0, nên **chưa chứng minh được** ML tốt hơn churn (kết luận FAIL_KEEP_CHURN). Vì vậy:
 - churn vẫn là thứ tự **mặc định và chính thức**;
 - ML là **lựa chọn thêm**, ghi rõ `experimental_ml_ranking` và `official: false`;
-- `risk_score` vẫn là `null`.
+- không có risk score (đã gỡ ngày 29/11/2026).
 
 Muốn đưa ML lên làm thứ tự chính thức thì đi **Đường B**: giao thức v7, holdout mới.
 

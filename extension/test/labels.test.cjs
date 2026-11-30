@@ -59,30 +59,23 @@ test('label writes send the GitHub token only in X-GitHub-Token and surface perm
   assert.equal(invalid.ok, false);
 });
 
-const probability = { scan_id: 'scan-1', full_commit_hash: 'h1', status: 'validated_holdout_v5', official_risk_score_enabled: false,
+const probability = { scan_id: 'scan-1', full_commit_hash: 'h1', status: 'validated_holdout_v5',
   validation: { holdout: 'v5', gates_passed: ['H1', 'H2', 'H3', 'H4'], reproduction_h5: 'passed' },
   horizon_days: 90, labels_used: 2, product_files: 2, excluded_files: 1,
   repository_rate: { estimate: 0.1, interval90: [0.02, 0.3], past_quarter_rates: [0.1, 0, 0.2, 0.1], missed_fix_rate: 0.05 },
-  risk_score: { policy: 'risk-score-v5-pilot-2026-11-19', enabled: false, reason: 'PILOT_NOT_PASSED' },
-  files: [{ path: 'pkg/a.py', churn: 10, z_churn: 1, probability: 0.15, interval90: [0.03, 0.4], risk_score: null, risk_score_reason: 'PILOT_NOT_PASSED' },
-          { path: 'pkg/b.py', churn: 1, z_churn: -1, probability: 0.05, interval90: [0.01, 0.2], risk_score: null, risk_score_reason: 'PILOT_NOT_PASSED' }],
-  unscored_files: [{ path: 'tests/test_a.py', risk_score: null, risk_score_reason: 'OUT_OF_SCOPE' }] };
-const H = 'f'.repeat(64);
-const official = { ...probability, official_risk_score_enabled: true,
-  risk_score: { policy: 'risk-score-v5-pilot-2026-11-19', enabled: true, model: 'gira-defect-probability-v5', params_sha256: H,
-    enablement_sha256: H, pilot_repos: 3 },
-  files: probability.files.map(f => ({ ...f, risk_score: f.probability, risk_score_reason: null })) };
+  files: [{ path: 'pkg/a.py', churn: 10, z_churn: 1, probability: 0.15, interval90: [0.03, 0.4] },
+          { path: 'pkg/b.py', churn: 1, z_churn: -1, probability: 0.05, interval90: [0.01, 0.2] }],
+  unscored_files: [{ path: 'tests/test_a.py', reason: 'OUT_OF_SCOPE' }] };
 
 test('probability must be marked as holdout-v5 validated with intervals that contain the estimate', async () => {
   const ok = await with_(() => [200, probability], fetchProbability);
   assert.equal(ok.ok, true);
   assert.equal(ok.value.files[0].probability, 0.15);
-  assert.equal(ok.value.files[0].risk_score, null);
-  assert.equal(ok.value.official_risk_score_enabled, false);
+  assert.ok(!('risk_score' in ok.value) && !('risk_score' in ok.value.files[0]));
   assert.deepEqual(ok.value.unscored_files, ['tests/test_a.py']);
-  for (const bad of [{ ...probability, official_risk_score_enabled: true }, { ...probability, status: 'unvalidated_preview' }, { ...probability, validation: undefined },
-    { ...probability, files: [{ ...probability.files[0], risk_score: 0.15 }, probability.files[1]] },
-    { ...probability, unscored_files: [] }, { ...probability, risk_score: undefined },
+  for (const bad of [{ ...probability, status: 'unvalidated_preview' }, { ...probability, validation: undefined },
+    { ...probability, unscored_files: [] },
+    { ...probability, unscored_files: [{ path: 'tests/test_a.py' }] },
     { ...probability, files: [{ ...probability.files[0], probability: 0.5 }, probability.files[1]] },
     { ...probability, files: [{ ...probability.files[0], path: 'elsewhere.py' }, probability.files[1]] },
     { ...probability, product_files: 3 }]) {
@@ -91,17 +84,12 @@ test('probability must be marked as holdout-v5 validated with intervals that con
   }
 });
 
-test('FR-07: official risk_score is accepted only with pilot metadata and equal to the probability', async () => {
-  const ok = await with_(() => [200, official], fetchProbability);
-  assert.equal(ok.ok, true);
-  assert.equal(ok.value.official_risk_score_enabled, true);
-  assert.equal(ok.value.files[0].risk_score, 0.15);
-  assert.equal(ok.value.risk_score.pilot_repos, 3);
-  for (const bad of [{ ...official, files: [{ ...official.files[0], risk_score: 0.9 }, official.files[1]] },
-    { ...official, files: [{ ...official.files[0], risk_score: null }, official.files[1]] },
-    { ...official, risk_score: { ...official.risk_score, pilot_repos: 2 } },
-    { ...official, risk_score: { ...official.risk_score, enablement_sha256: 'x' } },
-    { ...official, risk_score: { ...official.risk_score, enabled: false } }]) {
+test('a payload that still carries a risk score is rejected', async () => {
+  for (const bad of [{ ...probability, official_risk_score_enabled: false },
+    { ...probability, risk_score: { enabled: false } },
+    { ...probability, files: [{ ...probability.files[0], risk_score: 0.15 }, probability.files[1]] },
+    { ...probability, files: [{ ...probability.files[0], risk_score: null, risk_score_reason: 'X' }, probability.files[1]] },
+    { ...probability, unscored_files: [{ path: 'tests/test_a.py', reason: 'OUT_OF_SCOPE', risk_score: null }] }]) {
     const result = await with_(() => [200, bad], fetchProbability);
     assert.equal(result.ok, false, JSON.stringify(bad).slice(0, 80));
   }

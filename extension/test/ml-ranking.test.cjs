@@ -7,7 +7,7 @@ const H = 'a'.repeat(64);
 const row = (path, rank, priority, extra = {}) => ({ path, rank, priority, score: 5 - rank, top_factor: 'executable_loc',
   features: { churn: 10, executable_loc: 20, commits_365d: 1 }, contributions: { churn: 1, executable_loc: 2, commits_365d: 1 }, ...extra });
 const valid = {
-  scan_id: 'scan-1', status: 'experimental_ml_ranking', official: false, official_risk_score_enabled: false,
+  scan_id: 'scan-1', status: 'experimental_ml_ranking', official: false,
   model: 'gira-rank-v6', model_sha256: H, flagged: 1, total: 2,
   evidence: { recall_at_20pct: 0.621, churn_recall_at_20pct: 0.586, delta_ci95: [-0.022, 0.098], verdict: 'FAIL_KEEP_CHURN' },
   files: [row('pkg/b.py', 1, 'top'), row('pkg/a.py', 2, 'normal')],
@@ -39,7 +39,7 @@ test('ML ranking is parsed with its explanation and stays experimental', async (
 });
 
 test('anything that claims to be official, inconsistent or foreign is rejected', async () => {
-  for (const bad of [{ ...valid, official: true }, { ...valid, official_risk_score_enabled: true }, { ...valid, model: 'other' },
+  for (const bad of [{ ...valid, official: true }, { ...valid, official_risk_score_enabled: false }, { ...valid, model: 'other' },
     { ...valid, model_sha256: 'x' }, { ...valid, flagged: 2 }, { ...valid, total: 3 },
     { ...valid, files: [row('pkg/b.py', 1, 'top'), row('pkg/a.py', 1, 'normal')] },
     { ...valid, files: [row('pkg/b.py', 1, 'top'), row('elsewhere.py', 2, 'normal')] },

@@ -656,11 +656,6 @@
           },
           "title": "Changes",
           "type": "array"
-        },
-        "risk_score": {
-          "default": null,
-          "title": "Risk Score",
-          "type": "null"
         }
       },
       "required": [

@@ -12,7 +12,7 @@ test('success follows accepted/running/completed and returns the backend fixture
   const result = await scanStub(fixtures, 'success', state => states.push(state), immediate);
   assert.deepEqual(states.map(state => state.status), ['accepted', 'running', 'completed']);
   assert.equal(states[1].progress_percent, null);
-  assert.equal(result.files[0].risk_score, null);
+  assert.ok(!('risk_score' in result.files[0]));
   assert.equal(result.files[0].functions, null);
   assert.deepEqual(result, JSON.parse(fs.readFileSync(path.join(__dirname, '../../backend/fixtures/api-v1/result-success.json'), 'utf8')));
 });

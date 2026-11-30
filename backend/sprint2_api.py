@@ -51,20 +51,8 @@ def persistent_session_token(repository):
 
 def create_app(repository: Path, token: str, database: Path | None = None,
                config: ExtractionConfig | None = None, pilot_model: Path | None = None,
-               *, github: bool = True, label_checker=None, probability_mode: str = 'on',
-               risk_score_enablement: Path | None = None, research_labeling: bool = False):
+               *, github: bool = True, label_checker=None, probability_mode: str = 'on'):
     repository = Path(repository).resolve()
-    # Pilot amendment A1: research labels (no push permission) must never feed an official risk_score.
-    if research_labeling and risk_score_enablement is not None:
-        raise ValueError('--research-labeling cannot be combined with --risk-score-enablement')
-    if research_labeling and label_checker is not None:
-        from backend.research_labeling import ResearchLabelChecker
-        if not isinstance(label_checker, ResearchLabelChecker):
-            # Another checker would record push/maintain/admin levels while the service reports research mode.
-            raise ValueError('research labeling needs a ResearchLabelChecker')
-    # FR-07: official risk_score only with a verified pilot PASS manifest; an invalid manifest stops startup.
-    from backend.risk_scoring import load_enablement
-    risk_enablement = load_enablement(risk_score_enablement) if risk_score_enablement is not None else None
     config = config or ExtractionConfig()
     repository_id = repository_identity(repository)
     database = outside_repository(database or default_database(repository), repository)
@@ -123,11 +111,7 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                     engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA,
                     pilot_model_enabled=pilot_scorer is not None,
                     # What the dashboard really runs: v5 probability and the pinned rank_v6 ML ranking.
-                    defect_probability=probability_mode, ml_ranking=ml_ranking_state['value'],
-                    labeling_mode='research' if research_labeling else 'push',
-                    # FR-07: official risk_score only with a verified pilot PASS manifest.
-                    official_risk_score=risk_enablement is not None,
-                    risk_score_policy=risk_enablement.metadata()['policy'] if risk_enablement is not None else None)
+                    defect_probability=probability_mode, ml_ranking=ml_ranking_state['value'])
 
     @app.get('/api/v1/repository')
     @app.get('/api/v2/repository')
@@ -357,16 +341,12 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     if github:
         from backend.github_import import install_github_routes
         from functools import partial
-        factory = partial(create_app, probability_mode=probability_mode, risk_score_enablement=risk_score_enablement)
+        factory = partial(create_app, probability_mode=probability_mode)
         install_github_routes(app, token, database.parent / "github", config, factory, pilot_model)
     from backend.scoring_routes import register_scoring_routes
     ml_ranking_state['value'] = 'experimental' if register_scoring_routes(app, store, repository_id, pilot_scorer) else 'unavailable'
     from backend.label_routes import register_label_routes
-    if research_labeling and label_checker is None:
-        from backend.research_labeling import ResearchLabelChecker
-        label_checker = ResearchLabelChecker()
-    register_label_routes(app, store, repository, repository_id, config, label_checker, probability_mode, risk_enablement,
-                          labeling_mode='research' if research_labeling else 'push')
+    register_label_routes(app, store, repository, repository_id, config, label_checker, probability_mode)
     return app
 
 
@@ -381,18 +361,10 @@ def main():
                         help='Explicit path to a trusted local pilot .joblib artifact')
     parser.add_argument('--defect-probability', choices=('off', 'on'), default='on',
                         help='v5 defect probability from user-confirmed bug-fix labels (passed holdout v5); off hides it')
-    parser.add_argument('--research-labeling', action='store_true',
-                        help='Pilot amendment A1 only: label public repositories without push permission (recorded as research)')
-    parser.add_argument('--risk-score-enablement', type=Path,
-                        help='PASS manifest from the real-user pilot (risk_score_enablement.json); fills official risk_score')
     args = parser.parse_args()
     config = ExtractionConfig.model_validate_json(args.config.read_text(encoding='utf-8')) if args.config else ExtractionConfig()
     app = create_app(args.repository, persistent_session_token(args.repository), args.database,
-                     config, args.pilot_model, probability_mode=args.defect_probability,
-                     risk_score_enablement=args.risk_score_enablement, research_labeling=args.research_labeling)
-    if args.research_labeling:
-        print('WARNING: research labeling mode (pilot amendment A1). Labels need no push permission and are recorded '
-              'as "research". Use only for the risk_score pilot on public repositories.', flush=True)
+                     config, args.pilot_model, probability_mode=args.defect_probability)
     uvicorn.run(app, host='127.0.0.1', port=args.port)
 
 

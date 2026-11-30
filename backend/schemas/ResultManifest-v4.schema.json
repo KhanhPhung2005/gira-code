@@ -344,11 +344,6 @@
           ],
           "title": "Function Analysis Status",
           "type": "string"
-        },
-        "risk_score": {
-          "default": null,
-          "title": "Risk Score",
-          "type": "null"
         }
       },
       "required": [

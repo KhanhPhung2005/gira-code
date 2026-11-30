@@ -62,7 +62,7 @@ def test_ranking_orders_explains_and_flags_top_20_percent():
              f("pkg/small.py", 20, 30, ["c7"]), f("pkg/tiny.py", 5, 4, []), f("pkg/none.py", None, None, []),
              f("tests/test_big.py", 5000, 900, ["c8"])]
     out = ml_ranking(report(files, commits))
-    assert out["status"] == STATUS and out["official"] is False and out["official_risk_score_enabled"] is False
+    assert out["status"] == STATUS and out["official"] is False and "official_risk_score_enabled" not in out
     assert [r["path"] for r in out["files"]][:2] == ["pkg/big.py", "pkg/mid.py"]
     assert out["total"] == 5 and out["flagged"] == math.ceil(0.2 * 5) == 1
     assert [r["priority"] for r in out["files"]] == ["top"] + ["normal"] * 4

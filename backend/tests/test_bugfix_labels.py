@@ -77,11 +77,10 @@ def service(tmp_path, monkeypatch):
         return values
     monkeypatch.setattr(extraction, "_git_env", env)
 
-    def start(mode="on", remote="https://github.com/acme/demo.git", enablement=None):
+    def start(mode="on", remote="https://github.com/acme/demo.git"):
         make_repo(repo, remote)
         checker = FakeChecker()
-        app = create_app(repo, "test-token", tmp_path / "db.sqlite3", label_checker=checker, probability_mode=mode,
-                         risk_score_enablement=enablement)
+        app = create_app(repo, "test-token", tmp_path / "db.sqlite3", label_checker=checker, probability_mode=mode)
         client = TestClient(app, headers={"Authorization": "Bearer test-token"})
         client.__enter__()
         accepted = client.post("/api/v1/scans", json={
@@ -178,7 +177,7 @@ def test_probability_is_on_by_default_and_calibrated_to_the_repo_rate(service):
     r = client.get(url + "/defect-probability")
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["status"] == "validated_holdout_v5" and data["official_risk_score_enabled"] is False
+    assert data["status"] == "validated_holdout_v5" and "risk_score" not in data
     assert data["validation"]["gates_passed"] == ["H1", "H2", "H3", "H4", "H5"] and data["validation"]["reproduction_h5"] == "passed"
     files = data["files"]
     assert {f["path"] for f in files} == {f"pkg/{n}.py" for n in "abcde"}  # tests/ excluded
@@ -264,46 +263,42 @@ def test_frozen_params_are_checked():
 
 
 
-def _pass_manifest(folder, verdict="PASS"):
-    """A pilot PASS manifest as written by pilot_tools.py evaluate (see test_risk_scoring.py for the rejections)."""
-    import hashlib
-    from backend.bugfix_labels import PARAMS_SHA256
-    from backend.risk_scoring import PILOT_PROTOCOL_SHA256
-    folder.mkdir(exist_ok=True)
-    result = folder / "pilot_result.json"
-    result.write_text(json.dumps({"verdict": "PASS", "gates": {"A_agreement": True, "B_retro_H1_H3": True}}), encoding="utf-8")
-    manifest = folder / "risk_score_enablement.json"
-    manifest.write_text(json.dumps({
-        "kind": "gira-risk-score-enablement-v1", "verdict": verdict, "model": "gira-defect-probability-v5",
-        "params_sha256": PARAMS_SHA256, "protocol_sha256": PILOT_PROTOCOL_SHA256,
-        "result_sha256": hashlib.sha256(result.read_bytes()).hexdigest(), "repos": 3, "created_at": "2026-11-19"}),
-        encoding="utf-8")
-    return manifest
-
-
-def test_risk_score_stays_null_without_the_pilot_manifest(service):
+def test_probability_lists_unscored_files_and_has_no_risk_score(service):
     client, url, _ = service()
     label_all(client, url)
     data = client.get(url + "/defect-probability").json()
-    assert data["official_risk_score_enabled"] is False and data["risk_score"]["enabled"] is False
-    assert all(f["risk_score"] is None and f["risk_score_reason"] == "PILOT_NOT_PASSED" for f in data["files"])
-    assert data["unscored_files"] and all(u["risk_score_reason"] == "OUT_OF_SCOPE" for u in data["unscored_files"])
+    assert not any("risk_score" in key for key in data)
+    assert all(set(f) & {"risk_score", "risk_score_reason"} == set() for f in data["files"])
+    assert data["unscored_files"] and all(u["reason"] == "OUT_OF_SCOPE" for u in data["unscored_files"])
     assert not {u["path"] for u in data["unscored_files"]} & {f["path"] for f in data["files"]}
-    assert client.get("/api/v1/repository/labeling").json()["official_risk_score_enabled"] is False
+    info = client.get("/api/v1/repository/labeling").json()
+    assert info["required_permission"] == "push" and not any("risk_score" in key for key in info)
 
 
-def test_pilot_pass_manifest_fills_official_risk_score(service, tmp_path):
-    client, url, _ = service(enablement=_pass_manifest(tmp_path / "pilot"))
+def test_research_labels_from_an_older_database_never_count(service, tmp_path):
+    client, url, _ = service()
     label_all(client, url)
-    data = client.get(url + "/defect-probability").json()
-    assert data["official_risk_score_enabled"] is True and data["risk_score"]["enabled"] is True
-    assert data["risk_score"]["model"] == "gira-defect-probability-v5"
-    assert all(f["risk_score"] == f["probability"] and f["risk_score_reason"] is None for f in data["files"])
-    assert client.get("/api/v1/repository/labeling").json()["official_risk_score_enabled"] is True
+    db = sqlite3.connect(tmp_path / "db.sqlite3")
+    with db:
+        db.execute("UPDATE bugfix_labels SET permission='research'")
+    db.close()
+    candidates = client.get(url + "/bugfix-candidates").json()
+    assert candidates["labeled"] == 0 and candidates["complete"] is False
+    assert client.get(url + "/defect-probability").json()["error"]["code"] == "LABELS_INSUFFICIENT"
 
 
-def test_invalid_manifest_stops_the_service(tmp_path):
-    from backend.risk_scoring import EnablementError
-    with pytest.raises(EnablementError):
-        create_app(tmp_path / "repo", "t", tmp_path / "db.sqlite3",
-                   risk_score_enablement=_pass_manifest(tmp_path / "pilot", verdict="FAIL"))
+def test_scans_stored_with_the_retired_risk_score_field_still_load(service, tmp_path):
+    client, url, _ = service()
+    before = client.get(url + "/result").json()
+    db = sqlite3.connect(tmp_path / "db.sqlite3")
+    with db:
+        for scan_id, result in db.execute("SELECT scan_id, result_json FROM scans").fetchall():
+            report = json.loads(result)
+            for item in report["files"]:
+                item["risk_score"] = None
+            db.execute("UPDATE scans SET result_json=? WHERE scan_id=?", (json.dumps(report), scan_id))
+    db.close()
+    after = client.get(url + "/result")
+    assert after.status_code == 200, after.text
+    assert after.json() == before and all("risk_score" not in f for f in after.json()["files"])
+    assert client.get(url + "/code-health").status_code == 200

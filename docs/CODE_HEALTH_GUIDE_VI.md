@@ -1,9 +1,8 @@
-# Code Health và hotspot (thay cho risk_score trên giao diện)
+# Code Health và hotspot (FR-07)
 
-Cập nhật 24/11/2026.
+Cập nhật 24/11/2026; FR-07 đổi thành Code Health ngày 29/11/2026.
 
 ## 1. Vì sao có tính năng này
-- `risk_score` (FR-07) là xác suất lỗi của từng file. Nó chỉ được bật khi pilot kiểm định PASS. Pilot A1 đã **FAIL** (đồng thuận 0,747; ECE 0,155), nên `risk_score` giữ `null`.
 - Người dùng vẫn cần biết *"file này đáng lo đến mức nào"*. GIRA trả lời câu hỏi đó bằng một **điểm theo quy tắc**, giống cách các công cụ thương mại (ví dụ CodeScene) hiển thị điểm sức khỏe code. Điểm này **không phải xác suất** và **không cần pilot**, vì nó chỉ áp dụng quy tắc đã công bố lên các số đo có thật.
 
 ## 2. Cách tính điểm (`code-health-rules-v1`)
@@ -36,7 +35,7 @@ File không phân tích được cú pháp, hoặc không đọc được blob, 
 
 ## 4. API
 `GET /api/v1/scans/{scan_id}/code-health` (dùng Bearer token; với scan GitHub thì gọi `/github/{session}/…`).
-- Trả về: `status = rule_based_not_validated`, `policy`, `hotspot_policy`, `thresholds`, `levels`, `hotspots`, `official_risk_score_enabled = false`.
+- Trả về: `status = rule_based_not_validated`, `policy`, `hotspot_policy`, `thresholds`, `levels`, `hotspots`.
 - `files[]` gồm `path`, `score`, `level`, `hotspot`, `churn_top` và `findings[]` (`rule_id`, `penalty`, `value`, `threshold`, `function`, `line`).
 - `unavailable_files[]`: những file không có điểm, kèm lý do.
 - Backend đọc mọi blob đã ghim bằng **một** lệnh `git cat-file --batch`, và không bao giờ chạy code của repo. Kết quả được lưu đệm theo `scan_id`. Trên chính repo GIRA (55 file), một lần tính mất khoảng 0,25 giây.
@@ -56,15 +55,13 @@ File không phân tích được cú pháp, hoặc không đọc được blob, 
 - Chưa phát hiện code trùng lặp hay phụ thuộc vòng. Đây là hướng mở rộng.
 - Thứ tự churn chính thức và ML rank_v6 thử nghiệm **không thay đổi**.
 
-## 8. risk_score đã được ẩn (24/11/2026)
-Theo quyết định của Phụng, `risk_score` không còn hiện cho người dùng ở bất kỳ đâu:
-- không còn dòng Risk score ở tab Setup;
-- không còn badge "official risk score" trong báo cáo;
-- không còn câu về risk_score trên thẻ xác suất;
-- không còn cột `risk_score` trong CSV v4;
-- không còn cột Risk score trong báo cáo HTML dự phòng.
-
-Phía backend giữ nguyên (`risk_scoring.py`, `research_labeling.py` và `--risk-score-enablement`), vì đó là file đóng băng của pilot A1 và cần giữ để kết quả pilot tái lập được. API vẫn trả `risk_score = null`. Việc hạ FR-07 trong Proposal (ví dụ ghi "Won't (this release), pilot A1 FAIL") cần mentor đồng ý.
+## 8. risk_score đã bị gỡ (29/11/2026)
+Theo quyết định của nhóm, dự án không làm risk_score nữa và FR-07 là Code Health:
+- đã xóa `backend/risk_scoring.py`, `backend/research_labeling.py` và các test của chúng; bỏ cờ `--risk-score-enablement` và `--research-labeling`;
+- API không còn trường `risk_score` (file), `official_risk_score_enabled`, `official_risk_score`, `risk_score_policy`, `labeling_mode`;
+- extension **từ chối** mọi payload còn mang các trường đó;
+- scan đã lưu trước đây (có `"risk_score": null`) vẫn mở được, vì `storage.py` bỏ trường cũ khi đọc;
+- đổi nội dung FR-07 trong Proposal cần mentor đồng ý.
 
 ## 7. Kiểm chứng
 - `backend/tests/test_code_health.py`: 6 test (từng quy tắc, `elif`, `self`, chặn điểm, file lỗi cú pháp, hotspot, route và cache).

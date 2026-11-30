@@ -26,7 +26,7 @@ export interface CsvFile {
   path: string; added_lines: number | null; deleted_lines: number | null; churn: number | null;
   touching_commits: number | null; contributor_count: number | null; loc?: number | null;
   relative_churn?: number | null; recency_days?: number | null; function_count?: number | null;
-  max_complexity?: number | null; missing_flags?: Record<string, string>; risk_score?: number | null;
+  max_complexity?: number | null; missing_flags?: Record<string, string>;
 }
 export interface CsvFunction {
   file_path: string; qualified_name: string; start_line: number; end_line: number;

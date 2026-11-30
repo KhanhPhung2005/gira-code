@@ -8,7 +8,7 @@ const { fileContexts, fileContextText } = require('../out/fileContext.js');
 const finding = { rule_id: 'COMPLEX_FUNCTION', penalty: 2, value: 18, threshold: 15, function: 'pkg.a.parse', line: 12 };
 const valid = {
   scan_id: 'scan-1', status: 'rule_based_not_validated', policy: 'code-health-rules-v1',
-  hotspot_policy: 'churn-top20-x-health-below-8-v1', official_risk_score_enabled: false, hotspots: 1,
+  hotspot_policy: 'churn-top20-x-health-below-8-v1', hotspots: 1,
   files: [{ path: 'pkg/a.py', score: 6, level: 'warning', hotspot: true, churn_top: true, findings: [finding] },
     { path: 'pkg/b.py', score: 10, level: 'healthy', hotspot: false, churn_top: false, findings: [] }],
   unavailable_files: [{ path: 'pkg/c.py', reason: 'SOURCE_NOT_PARSEABLE' }],
@@ -39,7 +39,7 @@ test('code health is parsed as a rule-based score with hotspots and unavailable 
 
 test('payloads that claim a probability, break the rules or leave files out are rejected', async () => {
   const file = (extra) => ({ ...valid, files: [{ ...valid.files[0], ...extra }, valid.files[1]] });
-  for (const bad of [{ ...valid, official_risk_score_enabled: true }, { ...valid, status: 'validated' }, { ...valid, policy: 'other' },
+  for (const bad of [{ ...valid, official_risk_score_enabled: false }, { ...valid, risk_score: null }, { ...valid, status: 'validated' }, { ...valid, policy: 'other' },
     { ...valid, hotspots: 2 }, { ...valid, unavailable_files: [] }, file({ score: 11 }), file({ score: 0.5 }), file({ level: 'great' }),
     file({ hotspot: null }), file({ findings: [{ ...finding, rule_id: 'MAGIC' }] }), file({ path: 'elsewhere.py' })]) {
     assert.equal(await call(bad), undefined, JSON.stringify(bad).slice(0, 100));
@@ -49,7 +49,7 @@ test('payloads that claim a probability, break the rules or leave files out are 
 
 test('CSV v4 carries code health, level, hotspot and a rule-based policy; file context names the hotspot', () => {
   const result = { scan_id: 's', revision: 'HEAD', full_commit_hash: 'a'.repeat(40), warnings: [],
-    files: [{ path: 'pkg/a.py', added_lines: 1, deleted_lines: 0, churn: 1, touching_commits: 1, contributor_count: 1, risk_score: null }],
+    files: [{ path: 'pkg/a.py', added_lines: 1, deleted_lines: 0, churn: 1, touching_commits: 1, contributor_count: 1 }],
     code_health: { policy: 'code-health-rules-v1', files: { 'pkg/a.py': { score: 6, level: 'warning', hotspot: true } } } };
   const lines = buildCsv(result).slice(1).split('\r\n');
   const cells = line => {  // RFC 4180: the policy cell contains a comma, so it is quoted

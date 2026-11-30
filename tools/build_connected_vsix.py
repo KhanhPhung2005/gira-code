@@ -32,7 +32,6 @@ def main():
     if not npx:
         raise RuntimeError('Node.js/npx is required to package the extension.')
     subprocess.run([npx, '--yes', VSCE, 'package', '--no-dependencies',
-        '--allow-missing-repository', '--skip-license',
         '--baseContentUrl', 'https://github.com/KhanhPhung2005/gira-code/blob/develop/extension',
         '--baseImagesUrl', 'https://raw.githubusercontent.com/KhanhPhung2005/gira-code/develop/extension',
         '--out', str(output)], cwd=EXTENSION, check=True)

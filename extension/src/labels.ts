@@ -1,7 +1,5 @@
 /**
  * User-confirmed bug-fix labels (tab 6) and the v5 defect probability (passed holdout v5, H1-H4).
- * FR-07: risk_score is the same v5 probability, filled by the backend only after the real-user pilot passed
- * (--risk-score-enablement); otherwise every file carries risk_score null with a reason.
  * Only the extension host talks to the backend; the GitHub token is sent once per label write
  * so the backend can verify push permission, and is never given to the webview.
  */
@@ -17,14 +15,10 @@ export type Candidates = {
   github_repository: string | null; lookback_days: number; required: number; labeled: number; complete: boolean;
   commits: Candidate[];
 };
-export type RiskScorePolicy =
-  | { enabled: true; policy: string; model: string; params_sha256: string; enablement_sha256: string; pilot_repos: number }
-  | { enabled: false; policy: string; reason: string };
 export type Probability = {
   status: 'validated_holdout_v5'; reproduction_h5: string; horizon_days: number; labels_used: number; product_files: number; excluded_files: number;
   repository_rate: { estimate: number; interval90: [number, number]; past_quarter_rates: number[]; missed_fix_rate: number };
-  official_risk_score_enabled: boolean; risk_score: RiskScorePolicy;
-  files: Array<{ path: string; churn: number | null; probability: number; interval90: [number, number]; risk_score: number | null }>;
+  files: Array<{ path: string; churn: number | null; probability: number; interval90: [number, number] }>;
   unscored_files: string[];
 };
 export type Failure = { code: string; message: string; details?: Record<string, unknown> };
@@ -36,24 +30,14 @@ const unit = (value: unknown): value is number => typeof value === 'number' && N
 const interval = (value: unknown): value is [number, number] =>
   Array.isArray(value) && value.length === 2 && unit(value[0]) && unit(value[1]) && value[0] <= value[1];
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const HEX64 = /^[0-9a-f]{64}$/;
-
-function riskPolicy(official: unknown, value: unknown): RiskScorePolicy | undefined {
-  if (!object(value) || typeof value.policy !== 'string' || value.enabled !== official) { return undefined; }
-  if (official === true) {
-    return typeof value.model === 'string' && typeof value.params_sha256 === 'string' && HEX64.test(value.params_sha256) &&
-      typeof value.enablement_sha256 === 'string' && HEX64.test(value.enablement_sha256) && count(value.pilot_repos) && value.pilot_repos >= 3
-      ? { enabled: true, policy: value.policy, model: value.model, params_sha256: value.params_sha256,
-          enablement_sha256: value.enablement_sha256, pilot_repos: value.pilot_repos } : undefined;
-  }
-  return official === false && typeof value.reason === 'string' ? { enabled: false, policy: value.policy, reason: value.reason } : undefined;
-}
+/** GIRA has no risk score: a payload that still carries one is rejected. */
+const noScoreClaim = (v: Record<string, any>): boolean =>
+  !Object.keys(v).some(key => key === 'risk_score' || key === 'risk_score_reason' || key === 'official_risk_score_enabled');
 
 const MESSAGES = (): Record<string, string> => ({
   GITHUB_TOKEN_REQUIRED: 'Sign in to GitHub to label commits.',
   GITHUB_TOKEN_INVALID: 'GitHub rejected the token. Sign in to GitHub again in VS Code.',
   REPO_PERMISSION_DENIED: 'This GitHub account has no push permission on the repository, so it cannot label commits.',
-  REPO_NOT_PUBLIC: 'Research labeling (pilot amendment A1) only works on public GitHub repositories.',
   REPO_REMOTE_UNSUPPORTED: 'The repository has no origin remote on github.com, so permission cannot be verified.',
   GITHUB_UNAVAILABLE: 'Could not check GitHub permission. Try again later.',
   LABELS_INSUFFICIENT: 'Label every commit in the list before computing the probability.',
@@ -132,32 +116,25 @@ export async function fetchProbability(access: LabelAccess): Promise<Outcome<Pro
   const v = result.value;
   if (!object(v) || v.scan_id !== access.scanId || v.full_commit_hash !== access.hash || v.status !== 'validated_holdout_v5' || !object(v.validation) || v.validation.holdout !== 'v5' ||
       typeof v.validation.reproduction_h5 !== 'string' ||
-      typeof v.official_risk_score_enabled !== 'boolean' || !Array.isArray(v.files) || !Array.isArray(v.unscored_files) || !object(v.repository_rate) ||
+      !noScoreClaim(v) || !Array.isArray(v.files) || !Array.isArray(v.unscored_files) || !object(v.repository_rate) ||
       !unit(v.repository_rate.estimate) || !interval(v.repository_rate.interval90) || !unit(v.repository_rate.missed_fix_rate) ||
       !Array.isArray(v.repository_rate.past_quarter_rates) || !v.repository_rate.past_quarter_rates.every(unit) ||
       !count(v.labels_used) || !count(v.product_files) || !count(v.excluded_files) || !count(v.horizon_days)) { return invalid(); }
-  const official: boolean = v.official_risk_score_enabled;
-  const policy = riskPolicy(official, v.risk_score);
-  if (!policy) { return invalid(); }
   const seen = new Set<string>();
   for (const f of v.files as unknown[]) {
     if (!object(f) || typeof f.path !== 'string' || !access.paths.has(f.path) || seen.has(f.path) || !unit(f.probability) ||
         !interval(f.interval90) || f.probability < f.interval90[0] - 1e-9 || f.probability > f.interval90[1] + 1e-9 ||
-        !(f.churn === null || count(f.churn))) { return invalid(); }
-    // risk_score is either exactly the validated probability (pilot passed) or null with the backend's reason.
-    if (official ? f.risk_score !== f.probability || f.risk_score_reason !== null
-        : f.risk_score !== null || typeof f.risk_score_reason !== 'string') { return invalid(); }
+        !(f.churn === null || count(f.churn)) || !noScoreClaim(f)) { return invalid(); }
     seen.add(f.path);
   }
   for (const u of v.unscored_files as unknown[]) {
-    if (!object(u) || typeof u.path !== 'string' || !access.paths.has(u.path) || seen.has(u.path) || u.risk_score !== null ||
-        typeof u.risk_score_reason !== 'string') { return invalid(); }
+    if (!object(u) || typeof u.path !== 'string' || !access.paths.has(u.path) || seen.has(u.path) || typeof u.reason !== 'string' ||
+        !noScoreClaim(u)) { return invalid(); }
     seen.add(u.path);
   }
   if (v.files.length !== v.product_files || v.unscored_files.length !== v.excluded_files) { return invalid(); }
   return { ok: true, value: { status: v.status, reproduction_h5: v.validation.reproduction_h5, horizon_days: v.horizon_days, labels_used: v.labels_used,
     product_files: v.product_files, excluded_files: v.excluded_files, repository_rate: v.repository_rate as Probability['repository_rate'],
-    official_risk_score_enabled: official, risk_score: policy,
-    files: v.files.map((f: any) => ({ path: f.path, churn: f.churn, probability: f.probability, interval90: f.interval90, risk_score: f.risk_score })),
+    files: v.files.map((f: any) => ({ path: f.path, churn: f.churn, probability: f.probability, interval90: f.interval90 })),
     unscored_files: v.unscored_files.map((u: any) => u.path) } };
 }

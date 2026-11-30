@@ -75,9 +75,9 @@ export const ScanProgressView: React.FC<ScanProgressProps> = ({
     },
     {
       id: 5,
-      title: "5. Evaluate ML Models & Predict Defect Risk",
+      title: "5. Rank Files & Compute Code Health",
       duration: isComplete ? "1.9s" : "queued",
-      desc: "LR & RF inference, threshold classification into High/Med/Low categories.",
+      desc: "Churn ranking, experimental rank_v6 ML ranking and rule-based Code Health levels.",
       icon: Terminal,
     },
     {
