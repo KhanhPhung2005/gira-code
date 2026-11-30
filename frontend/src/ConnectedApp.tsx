@@ -222,8 +222,10 @@ export function ConnectedApp() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center gap-2 border-b border-[#303640] bg-[#111317] px-3 py-2 text-[11px]">
           <span className="bg-[#087dcc] px-2 py-1 font-bold uppercase tracking-wider text-white">◎ GIRA DEFECT INTELLIGENCE</span>
-          <span className="text-slate-400">▣ Backend local {repository?.endpoint ?? '127.0.0.1:8765'}</span>
-          <span className={repository?.status === 'ready' ? 'text-emerald-400' : 'text-amber-300'}>● {repository?.status === 'ready' ? 'Connected' : repository?.status === 'missing_token' ? 'Token needed' : 'Not connected'}</span>
+          <span className={repository?.status === 'ready' ? 'text-emerald-400' : 'text-amber-300'}
+            title={`Local backend at ${repository?.endpoint ?? 'http://127.0.0.1:8765'}`}>
+            GIRA {repository?.status === 'ready' ? '✓ Connected' : repository?.status === 'missing_token' ? '● Token needed' : '● Not connected'}
+          </span>
           <span className="ml-auto text-slate-500">Git snapshot · Python AST</span>
         </header>
         <nav className="flex flex-wrap gap-1 border-b border-[#303640] bg-[#111317] p-1 md:hidden">
