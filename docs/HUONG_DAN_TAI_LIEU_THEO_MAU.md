@@ -61,7 +61,7 @@ Proposal v1.2 đã có đủ các mục này (thêm 6.4–6.6 và 15 AI Usage Di
 
 1. **FR-07 đổi thành Code Health**, không nhắc risk_score nữa (quyết định ngày 29/11/2026). Dán các dòng ở mục 2.1a bên dưới. Các dòng này **thay** FR-07, FR-08, FR-11, FR-17, FR-19 và NFR-06 trong mục 1 của `CAP_NHAT_TAI_LIEU_2026-11-24.md`. Hai dòng FR-20 và NFR-08 trong CAP_NHAT vẫn dùng nguyên.
 2. Xóa mọi câu nói về “official risk_score” trong phần giới thiệu, 6.4 và 12.4. Thay bằng đoạn ở mục 2.1b.
-3. Mục 10 Technology Stack phải khớp code: Python 3.12 + FastAPI + Pydantic 2 + SQLite (`backend/storage.py`); TypeScript 5 strict + VS Code API ≥ 1.85 (`extension/`); React 18 + Vite 5 (`frontend/`); scikit-learn **chỉ dùng offline** để đánh giá (`backend/ml/evaluate_temporal.py`); GitHub Actions (`.github/workflows/ci.yml`).
+3. Mục 10 Technology Stack phải khớp code: Python 3.15 + FastAPI + Pydantic 2 + SQLite (`backend/storage.py`); TypeScript 5 strict + VS Code API ≥ 1.85 (`extension/`); React 18 + Vite 5 (`frontend/`); scikit-learn **chỉ dùng offline** để đánh giá (`backend/ml/evaluate_temporal.py`); GitHub Actions (`.github/workflows/ci.yml`).
 4. Mục 5 Survey: mẫu dùng bảng so sánh **Characteristics × các sản phẩm**. Nên thêm một bảng kiểu đó: SonarQube, CodeScene, Radon/flake8, GIRA, với các hàng như “dùng lịch sử Git”, “chạy cục bộ”, “có xác suất đã kiểm định”, “trong VS Code”.
 5. Revision history thêm dòng `1.3 | <ngày> | FR-07 redefined as rule-based Code Health and hotspots; CSV v4, 4 warning rules, CI; aligned with code 0.3.0 | GIRA Team | Pending`.
 6. ⚠ Đổi nội dung một FR Must vẫn là thay đổi phạm vi, nên cần mentor duyệt. Cột Approval ghi “Pending mentor approval” cho tới khi mentor đồng ý.
