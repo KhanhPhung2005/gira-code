@@ -43,3 +43,30 @@ Bảng tính trên **toàn bộ file**. Báo cáo gốc tính precision chỉ tr
 
 ## 4. Câu dùng trong báo cáo
 > *Trên hai holdout chưa từng thấy (2.943 file, 185 file lỗi, 22 repo có lỗi), khi đánh dấu 20% file mỗi repo, thứ tự churn đạt recall 50,0–58,6%, precision 16,4% và balanced accuracy 65,7–70,1%; rank_v6 đạt recall 49,0–62,1%. Accuracy (79–81%) thấp hơn mức đoán "mọi file đều sạch" (93–94%) vì dữ liệu lệch lớp mạnh, nên nhóm đánh giá bằng recall@20%, precision@20% và balanced accuracy.*
+
+---
+
+## 5. Recall theo mức review và tác dụng của thêm data (thăm dò ngày 30/11/2026)
+
+**Loại phân tích:** thăm dò, post-hoc, **không phải kiểm định**. Kết luận FAIL_KEEP_CHURN không đổi.
+Script và kết quả: `D:\CAPSTONE\outputs\ml_pilot\exploratory_pooled_2026-11-30\` (`explore_pooled.py`, `explore_pooled_result.json`, báo cáo `KET_QUA_THAM_DO_2026-11-30.md`).
+
+**Dữ liệu:** gộp train, validation và holdout v2–v7 (v6/v7 áp dụng quyết định của người duyệt): **15.961 dòng, 1.064 file lỗi, 97 repo**. Đánh giá bằng leave-one-repository-out.
+
+### 5.1 Recall theo mức review
+| Review | Churn (chính thức) | rank_v6 |
+|---:|---:|---:|
+| 10% | 32,4% | 34,0% |
+| 20% | 50,3% | 53,6% |
+| 30% | 66,2% | 68,2% |
+| 40% | 75,7% | 78,5% |
+| 50% | 83,2% | 85,7% |
+| 60% | 90,4% | 91,3% |
+
+**Muốn bắt khoảng 80% số file lỗi thì phải review khoảng 40–50% số file.** Ở mức review 20%, trần thực tế khoảng 50–54%.
+
+### 5.2 Thêm data có giúp không?
+Lấy cùng 20 repo gốc làm tập kiểm tra: model học trên dữ liệu gộp (thêm 57% số file lỗi) so với model học trên 20 repo gốc chỉ thay đổi recall@20% trong khoảng ±1 điểm (churn 49,8% → 49,8%; rank_v6 51,9% → 52,6%; gbm_all 49,2% → 48,5%). **Giới hạn nằm ở tín hiệu của các feature lịch sử Git, không nằm ở lượng data.**
+
+### 5.3 Câu dùng trong báo cáo
+> *An exploratory leave-repository-out analysis over all labelled data (97 repositories, 1,064 positive files) found that adding 57% more positives did not change recall@20% on the original 20 repositories (±1 point). Recall grows with the review budget: churn catches 50.3% of later-fixed files at 20% of the files and 83.2% at 50% (rank_v6: 53.6% and 85.7%), so catching about 80% requires reviewing 40-50% of the files. These figures are exploratory and do not change the published verdicts.*

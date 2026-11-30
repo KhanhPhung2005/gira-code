@@ -53,6 +53,8 @@ Lý do: Test Case và Database đang ghi những thứ code không làm, nếu h
 
 ### 2.1 Proposal → `C1SE.74_Proposal_GIRA_v1.3.docx`
 
+> **Đã làm ngày 29/11/2026:** `D:\CAPSTONE\Tài Liệu\C1SE.74_Proposal_GIRA_v1.3.docx` (kèm `.pdf`, 31 trang). Bản v1.2 giữ nguyên. Chưa có chữ ký mentor; việc đổi FR-07 ghi "pending mentor approval".
+
 **Cấu trúc mẫu (15 mục):** Project Title · Team Members · Supervisor · Problem Statement · Survey/Existing Solutions · Objectives & Scope · Key Features & Requirements (FR, NFR) · Constraints & Assumptions · Target Users · Technology Stack · Methodology & Plan · System Architecture · Risks · Deliverables · References.
 
 Proposal v1.2 đã có đủ các mục này (thêm 6.4–6.6 và 15 AI Usage Disclosure, giữ nguyên được). Việc cần làm:
@@ -122,7 +124,9 @@ File GIRA v1.1 đang gộp nhiều story vào một bảng và có thêm mục S
 | US11 | Maintainer | Gắn nhãn bug-fix cho commit | `backend/label_routes.py`, `bugfix_labels.py` |
 | US12 | Maintainer | Xem xác suất lỗi 90 ngày v5 có khoảng 90% | `GET .../defect-probability` |
 | US13 | Developer | Đặt session token, kiểm tra kết nối backend | `gira.setSessionToken`; `DiagnosticsView.tsx`; `GET /api/v1/health` |
-| US14 | Developer | Đổi ngôn ngữ EN/VI | `extension/package.nls.json`, setting `gira.language` |
+| US14 | Developer | Quét lại sau khi backend tắt rồi bật lại, scan cũ vẫn mở được | `backend/storage.py` (`recover_interrupted`, cache theo SHA) |
+
+> Lưu ý: giao diện hiện **chỉ có tiếng Anh** (test `the UI is English-only: no language module or setting ships`). Đừng viết story hay mô tả tính năng EN/VI, dù `GIRA_TONG_QUAN_DU_AN.md` cũ còn ghi.
 
 Acceptance criteria của từng story: lấy từ cột “Baseline and remaining acceptance” trong bảng FR của Proposal và từ test tương ứng trong `backend/tests/` hoặc `extension/test/` (ví dụ US06 ↔ `test_code_health.py`, `code-health.test.cjs`). Không viết story nào về risk_score.
 
@@ -251,7 +255,9 @@ File GIRA đang theo khung IEEE (I–VII) và có lịch test 52 dòng. Bổ sun
 4. **Risk**: thiếu máy macOS/Linux để chạy test symlink; nghiệm thu thủ công tốn công; dữ liệu nhãn hạn chế.
 5. Features *not* to be tested: Halstead và treemap (không có trong sản phẩm). FR-07 Code Health nằm trong phạm vi test (TC_ACC_16, `test_code_health.py`).
 
-### 2.11 Test Case → `C1SE.74_TestCase_Sprint1..6_GIRA.xlsx` (**ưu tiên cao nhất**)
+### 2.11 Test Case → `C1SE.74_TestCase_Sprint1..6_GIRA_v2.0.xlsx` (**đã làm ngày 29/11/2026**)
+
+> Sáu file đã nằm trong `D:\CAPSTONE\Tài Liệu\`. Tổng cộng 162 case, trong đó 144 case tự động đã chạy trên commit `789530a`: 142 PASS, 2 SKIPPED (test symlink chỉ chạy trên Linux). Còn 18 case thủ công (TC_ACC và CI) để trống, chờ người chạy. File cũ (`C1_TestCase_Sprint1..3_V1.0_.xlsx`, `C1SE.74_GIRA_TestCase_FINAL.docx`) đã chuyển vào Thùng rác ngày 29/11/2026.
 
 **Cấu trúc mẫu (mỗi sprint 1 file):**
 - Sheet `Test report`: Project name, Stage (Sprint N), Test environment, Tester, bảng tổng PASS/FAIL theo module.
