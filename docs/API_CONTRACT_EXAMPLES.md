@@ -1,5 +1,8 @@
 # Contract API Sprint 1 — bản nháp để Nhật/Dương review
 
+> **Cập nhật 29/11/2026:** `risk_score` đã bị gỡ khỏi dự án. Backend không còn `risk_scoring.py`, `research_labeling.py`, cờ `--risk-score-enablement` hay `--research-labeling`. API không còn trường `risk_score`/`official_risk_score_enabled`. FR-07 nay là Code Health và hotspot. Các đoạn nói về risk_score bên dưới chỉ còn giá trị lịch sử.
+
+
 Phạm vi BE-S1-02, Task 1.10–1.12. Chưa có xác nhận review hoặc Done.
 Đối chiếu ban đầu: README chỉ mô tả MVP; repository chưa có HTTP handler, AGENTS.md
 hay roadmap BE/FE. Giữ các model request/accepted/reused/status/error và đường dẫn

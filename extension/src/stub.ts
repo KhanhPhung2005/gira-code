@@ -39,7 +39,6 @@ export interface ScanResult {
     file_age_days?: number | null;
     recency_days?: number | null;
     missing_flags?: Record<string, string>;
-    risk_score: number | null;
     function_count?: number | null;
     function_analysis_status?: string;
     functions?: Array<{ qualified_name: string; start_line: number; end_line: number; raw_complexity: number | null }> | null;

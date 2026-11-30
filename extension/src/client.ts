@@ -50,6 +50,8 @@ const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}
 const sha = (v: unknown): v is string => typeof v === 'string' && /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 function requireValid(condition: unknown): asserts condition { if (!condition) { throw new ServiceError('INVALID_RESPONSE'); } }
+/** GIRA has no risk score: a payload that still carries one, or claims one is enabled, is rejected. */
+const noScoreClaim = (v: Record<string, any>): boolean => !('risk_score' in v) && !('official_risk_score_enabled' in v);
 function warnings(value: unknown): asserts value is Array<{code: string; message: string}> {
   requireValid(Array.isArray(value) && value.every(w => object(w) && typeof w.code === 'string' && typeof w.message === 'string' &&
     (w.file_path == null || typeof w.file_path === 'string') && (w.next_action == null || typeof w.next_action === 'string')));
@@ -70,7 +72,7 @@ export function parseResult(value: unknown, id: string, repositoryId: string, ha
   for (const file of value.files) {
     requireValid(object(file) && typeof file.path === 'string' && file.path.length > 0 && !file.path.startsWith('/') && !/[\\:]/.test(file.path) && !file.path.split('/').includes('..') &&
       ['added_lines', 'deleted_lines', 'churn', 'touching_commits', 'contributor_count'].every(key => count(file[key])) &&
-      file.churn === file.added_lines + file.deleted_lines && file.risk_score === null && file.functions === null);
+      file.churn === file.added_lines + file.deleted_lines && noScoreClaim(file) && file.functions === null);
   }
   return value as unknown as ScanResult;
 }
@@ -88,7 +90,7 @@ export function parseSprint2Result(value: unknown, id: string, repositoryId: str
   const decimals = ['relative_churn', 'change_frequency', 'file_age_days', 'recency_days'];
   for (const file of value.files) {
     requireValid(object(file) && typeof file.path === 'string' && file.path.length > 0 && !file.path.startsWith('/') && !/[\\:]/.test(file.path) && !file.path.split('/').includes('..') &&
-      object(file.missing_flags) && file.risk_score === null && Array.isArray(file.functions));
+      object(file.missing_flags) && noScoreClaim(file) && Array.isArray(file.functions));
     for (const key of [...integers, ...decimals]) {
       const metric = file[key];
       requireValid(metric === null ? typeof file.missing_flags[key] === 'string' :
@@ -238,7 +240,7 @@ export function progressMessage(status: ScanStatus): string {
   return title + percent + files + dirty;
 }
 
-/** Optional, separate pilot score. Never folds an unvalidated score into risk_score. */
+/** Optional, separate pilot score. Never shown as a defect probability. */
 export async function fetchPilotScores(options: ClientOptions, scanId: string, paths: string[]):
   Promise<Record<string, number> | undefined> {
   const endpoint = normalizeEndpoint(options.endpoint);
@@ -270,7 +272,7 @@ export async function fetchPilotScores(options: ClientOptions, scanId: string, p
 }
 
 
-/** Experimental within-scan review priority (top 20% by within-repo churn). Never a probability or risk_score. */
+/** Within-scan review priority (top 20% by within-repo churn, evaluated on holdout v6). Never a probability. */
 export interface PriorityEvidence { name: 'churn' | 'touching_commits' | 'contributor_count' | 'recency_days';
   value: number | null; share_exceeded: number | null; missing_reason: string | null }
 export interface PriorityWarning { code: string; reason: string }
@@ -310,8 +312,8 @@ export async function fetchReviewPriority(options: ClientOptions, scanId: string
     });
     if (!response.ok) { return undefined; }
     const value: unknown = await response.json();
-    requireValid(object(value) && value.scan_id === scanId && value.status === 'experimental_ranking' &&
-      value.policy === 'within_repo_top20_log_churn_v3' && value.official_risk_score_enabled === false &&
+    requireValid(object(value) && value.scan_id === scanId && value.status === 'evaluated_ranking_holdout_v6' &&
+      value.policy === 'within_repo_top20_log_churn_v3' && noScoreClaim(value) &&
       value.probability_available === false && Array.isArray(value.files) && typeof value.flagged === 'number');
     const allowed = new Set(paths);
     const result: ReviewPriority = Object.create(null);
@@ -325,6 +327,119 @@ export async function fetchReviewPriority(options: ClientOptions, scanId: string
     }
     requireValid(Object.keys(result).length === paths.length && top === value.flagged);
     return result;
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
+/** Path A: experimental ML ranking with the frozen rank_v6 model. Shown next to the churn ranking, never instead of it. */
+export const ML_FEATURES = ['churn', 'executable_loc', 'commits_365d'] as const;
+export type MlFeature = typeof ML_FEATURES[number];
+export type MlRanking = {
+  model: string; model_sha256: string; flagged: number; total: number;
+  evidence: { recall_at_20pct: number; churn_recall_at_20pct: number; delta_ci95: [number, number]; verdict: string };
+  files: Record<string, { rank: number; top: boolean; score: number; top_factor: MlFeature;
+    features: Record<MlFeature, number | null>; contributions: Record<MlFeature, number> }>;
+  unscored: string[];
+};
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+export async function fetchMlRanking(options: ClientOptions, scanId: string, paths: string[]): Promise<MlRanking | undefined> {
+  const endpoint = normalizeEndpoint(options.endpoint);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.requestTimeoutMs);
+  try {
+    if (options.githubSessionId && !/^[a-f0-9]{32}$/.test(options.githubSessionId)) { return undefined; }
+    const prefix = options.githubSessionId ? `/github/${options.githubSessionId}` : '';
+    const response = await fetch(`${endpoint}${prefix}/api/v1/scans/${scanId}/ml-ranking`, {
+      headers: { Authorization: `Bearer ${options.token}` }, redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) { return undefined; }
+    const v: unknown = await response.json();
+    requireValid(object(v) && v.scan_id === scanId && v.status === 'experimental_ml_ranking' && v.official === false &&
+      noScoreClaim(v) && v.model === 'gira-rank-v6' && typeof v.model_sha256 === 'string' &&
+      /^[0-9a-f]{64}$/.test(v.model_sha256) && Array.isArray(v.files) && Array.isArray(v.unscored_files) &&
+      Number.isSafeInteger(v.flagged) && Number.isSafeInteger(v.total) && v.total === v.files.length && object(v.evidence) &&
+      finite(v.evidence.recall_at_20pct) && finite(v.evidence.churn_recall_at_20pct) && Array.isArray(v.evidence.delta_ci95) &&
+      v.evidence.delta_ci95.length === 2 && v.evidence.delta_ci95.every(finite) && typeof v.evidence.verdict === 'string');
+    const allowed = new Set(paths);
+    const files: MlRanking['files'] = Object.create(null);
+    const ranks = new Set<number>();
+    let top = 0;
+    for (const item of v.files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in files) &&
+        Number.isSafeInteger(item.rank) && item.rank >= 1 && item.rank <= v.total && !ranks.has(item.rank) &&
+        (item.priority === 'top' || item.priority === 'normal') && finite(item.score) &&
+        ML_FEATURES.includes(item.top_factor) && object(item.features) && object(item.contributions) &&
+        ML_FEATURES.every(name => (item.features[name] === null || (finite(item.features[name]) && item.features[name] >= 0)) &&
+          finite(item.contributions[name])));
+      ranks.add(item.rank);
+      if (item.priority === 'top') { top += 1; }
+      files[item.path] = { rank: item.rank, top: item.priority === 'top', score: item.score, top_factor: item.top_factor,
+        features: Object.fromEntries(ML_FEATURES.map(n => [n, item.features[n]])) as Record<MlFeature, number | null>,
+        contributions: Object.fromEntries(ML_FEATURES.map(n => [n, item.contributions[n]])) as Record<MlFeature, number> };
+    }
+    const unscored: string[] = [];
+    for (const item of v.unscored_files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in files) &&
+        !unscored.includes(item.path) && typeof item.reason === 'string');
+      unscored.push(item.path);
+    }
+    requireValid(top === v.flagged && Object.keys(files).length + unscored.length === paths.length);
+    return { model: v.model, model_sha256: v.model_sha256, flagged: v.flagged, total: v.total,
+      evidence: { recall_at_20pct: v.evidence.recall_at_20pct, churn_recall_at_20pct: v.evidence.churn_recall_at_20pct,
+        delta_ci95: [v.evidence.delta_ci95[0], v.evidence.delta_ci95[1]], verdict: v.evidence.verdict }, files, unscored };
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
+/** FR-07: rule-based Code Health (code-health-rules-v1, 1-10) and hotspots. Not a probability. */
+export const HEALTH_RULES = ['COMPLEX_FUNCTION', 'LONG_FUNCTION', 'DEEP_NESTING', 'MANY_PARAMETERS', 'LARGE_FILE', 'MANY_COMPLEX_FUNCTIONS'] as const;
+export type HealthRule = typeof HEALTH_RULES[number];
+export type HealthFinding = { rule_id: HealthRule; penalty: number; value: number; threshold: number; function: string | null; line: number | null };
+export type CodeHealth = {
+  policy: string; hotspot_policy: string | null; hotspots: number;
+  files: Record<string, { score: number; level: 'healthy' | 'warning' | 'alert'; hotspot: boolean | null; findings: HealthFinding[] }>;
+  unavailable: Record<string, string>;
+};
+export async function fetchCodeHealth(options: ClientOptions, scanId: string, paths: string[]): Promise<CodeHealth | undefined> {
+  const endpoint = normalizeEndpoint(options.endpoint);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(options.requestTimeoutMs, 30000));  // reads every pinned blob
+  try {
+    if (options.githubSessionId && !/^[a-f0-9]{32}$/.test(options.githubSessionId)) { return undefined; }
+    const prefix = options.githubSessionId ? `/github/${options.githubSessionId}` : '';
+    const response = await fetch(`${endpoint}${prefix}/api/v1/scans/${scanId}/code-health`, {
+      headers: { Authorization: `Bearer ${options.token}` }, redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) { return undefined; }
+    const v: unknown = await response.json();
+    requireValid(object(v) && v.scan_id === scanId && v.status === 'rule_based_not_validated' && v.policy === 'code-health-rules-v1' &&
+      (v.hotspot_policy === null || v.hotspot_policy === 'churn-top20-x-health-below-8-v1') && noScoreClaim(v) &&
+      Number.isSafeInteger(v.hotspots) && Array.isArray(v.files) && Array.isArray(v.unavailable_files));
+    const allowed = new Set(paths);
+    const files: CodeHealth['files'] = Object.create(null);
+    const unavailable: Record<string, string> = Object.create(null);
+    let hotspots = 0;
+    for (const item of v.files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in files) &&
+        finite(item.score) && item.score >= 1 && item.score <= 10 && ['healthy', 'warning', 'alert'].includes(item.level) &&
+        (item.hotspot === null || typeof item.hotspot === 'boolean') && (item.hotspot === null) === (v.hotspot_policy === null) &&
+        Array.isArray(item.findings) && item.findings.length <= HEALTH_RULES.length);
+      const findings = (item.findings as unknown[]).map(f => {
+        requireValid(object(f) && HEALTH_RULES.includes(f.rule_id) && finite(f.penalty) && f.penalty > 0 && finite(f.value) &&
+          finite(f.threshold) && (f.function === null || (typeof f.function === 'string' && f.function.length <= 500)) &&
+          (f.line === null || (Number.isSafeInteger(f.line) && f.line >= 1)));
+        return { rule_id: f.rule_id, penalty: f.penalty, value: f.value, threshold: f.threshold, function: f.function, line: f.line } as HealthFinding;
+      });
+      if (item.hotspot === true) { hotspots += 1; }
+      files[item.path] = { score: item.score, level: item.level, hotspot: item.hotspot, findings };
+    }
+    for (const item of v.unavailable_files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in files) &&
+        !(item.path in unavailable) && typeof item.reason === 'string' && /^[A-Z_]{1,64}$/.test(item.reason));
+      unavailable[item.path] = item.reason;
+    }
+    requireValid(hotspots === v.hotspots && Object.keys(files).length + Object.keys(unavailable).length === paths.length);
+    return { policy: v.policy, hotspot_policy: v.hotspot_policy, hotspots, files, unavailable };
   } catch { return undefined; }
   finally { clearTimeout(timer); }
 }

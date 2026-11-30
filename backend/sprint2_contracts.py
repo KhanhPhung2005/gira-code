@@ -88,7 +88,6 @@ class Sprint2File(Model):
     function_analysis_status: Literal['completed', 'failed', 'skipped']
     functions: list[FunctionResult] = Field(default_factory=list)
     changes: list[ChangeEvidence] = Field(default_factory=list)
-    risk_score: None = None
 
     @model_validator(mode='after')
     def validate_features(self):

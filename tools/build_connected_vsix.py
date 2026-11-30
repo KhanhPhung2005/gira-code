@@ -1,52 +1,52 @@
-"""Package the connected GIRA dashboard from compiled local sources."""
-
+"""Build a complete local VSIX from current sources (no legacy base VSIX needed)."""
+import argparse
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import zipfile
 
-
 ROOT = Path(__file__).resolve().parents[1]
-EXTENSION = ROOT / "extension"
-BASE_VSIX = ROOT / "gira-0.2.0.vsix"
-OUTPUT = ROOT.parent / "outputs" / "gira-0.2.4-inspector.vsix"
+EXTENSION = ROOT / 'extension'
+VSCE = '@vscode/vsce@4.1.1'
 
 
-def main() -> None:
-    package = json.loads((EXTENSION / "package.json").read_text(encoding="utf-8"))
-    if package["version"] != "0.2.4":
-        raise ValueError("Expected extension version 0.2.4")
-    if not (EXTENSION / "out" / "extension.js").is_file():
-        raise FileNotFoundError("Compile extension before packaging")
-    if not (EXTENSION / "dist" / "extension.html").is_file():
-        raise FileNotFoundError("Build frontend extension dashboard before packaging")
-    with zipfile.ZipFile(BASE_VSIX) as old:
-        manifest = old.read("extension.vsixmanifest").decode("utf-8")
-        content_types = old.read("[Content_Types].xml")
-    manifest = manifest.replace('Version="0.2.0"', 'Version="0.2.4"')
-    manifest = manifest.replace(
-        "Git-based defect prediction with VS Code integration (Local-First)",
-        "Local Git and Python analysis with a connected VS Code dashboard",
-    )
-    if 'Version="0.2.4"' not in manifest:
-        raise ValueError("VSIX manifest version was not updated")
-    # package.nls.json holds the (English) command titles and setting descriptions (%key% in package.json).
-    files = [EXTENSION / "package.json", EXTENSION / "README.md", *sorted(EXTENSION.glob("package.nls*.json"))]
-    for directory in ("out", "dist", "media", "fixtures", "src"):
-        files.extend(path for path in (EXTENSION / directory).rglob("*") if path.is_file())
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(OUTPUT, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
-        bundle.writestr("extension.vsixmanifest", manifest)
-        bundle.writestr("[Content_Types].xml", content_types)
-        for file in sorted(files):
-            bundle.write(file, "extension/" + file.relative_to(EXTENSION).as_posix())
-    with zipfile.ZipFile(OUTPUT) as result:
-        result.testzip()
-        packed = json.loads(result.read("extension/package.json"))
-        assert packed["version"] == "0.2.4"
-        names = set(result.namelist())
-        assert "extension/package.nls.json" in names, "missing package.nls.json"
-    print(OUTPUT)
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', type=Path)
+    parser.add_argument('--skip-build', action='store_true', help='Use already built frontend and extension output')
+    args = parser.parse_args()
+    package = json.loads((EXTENSION/'package.json').read_text(encoding='utf-8'))
+    output = (args.out or ROOT.parent/'outputs'/f"gira-{package['version']}-code-warnings.vsix").resolve()
+    if not args.skip_build:
+        npm = shutil.which('npm.cmd') or shutil.which('npm')
+        if not npm:
+            raise RuntimeError('Install Node.js/npm and run npm ci for frontend and extension first.')
+        subprocess.run([npm, '--prefix', 'frontend', 'run', 'build:extension'], cwd=ROOT, check=True)
+        subprocess.run([npm, '--prefix', 'extension', 'run', 'compile'], cwd=ROOT, check=True)
+    for name in ('out/extension.js', 'out/codeWarnings.js', 'dist/extension.html'):
+        if not (EXTENSION/name).is_file():
+            raise FileNotFoundError(f'Missing {name}; build current sources before packaging.')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    npx = shutil.which('npx.cmd') or shutil.which('npx')
+    if not npx:
+        raise RuntimeError('Node.js/npx is required to package the extension.')
+    subprocess.run([npx, '--yes', VSCE, 'package', '--no-dependencies',
+        '--baseContentUrl', 'https://github.com/KhanhPhung2005/gira-code/blob/develop/extension',
+        '--baseImagesUrl', 'https://raw.githubusercontent.com/KhanhPhung2005/gira-code/develop/extension',
+        '--out', str(output)], cwd=EXTENSION, check=True)
+    with zipfile.ZipFile(output) as bundle:
+        if bundle.testzip() is not None:
+            raise ValueError('VSIX archive failed integrity check.')
+        packed = json.loads(bundle.read('extension/package.json'))
+        assert packed['version'] == package['version']
+        assert 'extension/out/codeWarnings.js' in bundle.namelist()
+        html = bundle.read('extension/dist/extension.html').decode('utf-8')
+        import re
+        for asset in re.findall(r'(?:src|href)="\./(assets/[^\"]+)"', html):
+            assert 'extension/dist/'+asset in bundle.namelist(), f'Missing asset: {asset}'
+    print(output)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

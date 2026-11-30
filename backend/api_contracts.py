@@ -217,7 +217,6 @@ class FileFeatures(ContractModel):
     churn: int = Field(ge=0)
     touching_commits: int = Field(ge=0)
     contributor_count: int = Field(ge=0)
-    risk_score: None = None
     functions: None = None
 
     @model_validator(mode="after")

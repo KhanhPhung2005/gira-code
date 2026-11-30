@@ -27,10 +27,10 @@ export const CodeInspectionView: React.FC<CodeInspectionProps> = ({
   const [showEvidenceModal, setShowEvidenceModal] = useState(false);
 
   const triageFiles = [
-    { name: "payment_orchestrator.py", score: "0.84", tag: "P0", risk: "high", churn: 452 },
-    { name: "ledger_reconciliation.py", score: "0.61", tag: "P1", risk: "medium", churn: 280 },
-    { name: "gateway_client.py", score: "0.12", tag: "P2", risk: "low", churn: 110 },
-    { name: "tokens.py", score: "0.03", tag: "P3", risk: "low", churn: 24 },
+    { name: "payment_orchestrator.py", score: "3.2", tag: "P0", level: "alert", churn: 452 },
+    { name: "ledger_reconciliation.py", score: "6.5", tag: "P1", level: "warning", churn: 280 },
+    { name: "gateway_client.py", score: "8.8", tag: "P2", level: "healthy", churn: 110 },
+    { name: "tokens.py", score: "9.6", tag: "P3", level: "healthy", churn: 24 },
   ];
 
   const codeLines = [
@@ -90,7 +90,7 @@ export const CodeInspectionView: React.FC<CodeInspectionProps> = ({
               <Layers className="w-3.5 h-3.5 text-sky-400" />
               Workspace Triage
             </h3>
-            <span className="badge badge-red text-[10px]">3 At-Risk</span>
+            <span className="badge badge-red text-[10px]">2 Hotspots</span>
           </div>
 
           <div className="space-y-1.5">
@@ -110,8 +110,8 @@ export const CodeInspectionView: React.FC<CodeInspectionProps> = ({
                   <span className="block text-[10px] text-slate-500">{file.churn} LOC churn</span>
                 </div>
                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                  file.risk === 'high' ? 'bg-red-950 text-red-400 border border-red-800' :
-                  file.risk === 'medium' ? 'bg-amber-950 text-amber-400 border border-amber-800' :
+                  file.level === 'alert' ? 'bg-red-950 text-red-400 border border-red-800' :
+                  file.level === 'warning' ? 'bg-amber-950 text-amber-400 border border-amber-800' :
                   'bg-slate-800 text-slate-400'
                 }`}>
                   {file.score}

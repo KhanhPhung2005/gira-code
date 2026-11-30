@@ -6,13 +6,27 @@
  * RFC 4180 quoting, CRLF rows, UTF-8 BOM for Excel; text that a spreadsheet would run as a
  * formula (= + - @ tab CR) is prefixed with an apostrophe.
  */
-export const CSV_SCHEMA = 'gira-report-csv-v1';
+export const CSV_SCHEMA = 'gira-report-csv-v4';
+/** Review tiers: a display that combines the official churn top 20% with the experimental rank_v6 top 20%. */
+export const REVIEW_TIER_POLICY = 'churn-top20-x-rank_v6-top20-tiers-v1';
+export type ReviewTier = 1 | 2 | 3;
+
+/**
+ * Tier 1: both rankings put the file in their top 20% (review first). Tier 2: only one of them does.
+ * Tier 3: neither. null when the file is not ranked by both (no ML ranking, or a test/docs/script file).
+ * The tiers are a presentation of two existing rankings, not a validated model: churn stays the official order.
+ * Same rule as frontend/src/explain.ts reviewTier().
+ */
+export function reviewTier(churnTop: boolean | undefined, mlTop: boolean | undefined): ReviewTier | null {
+  if (churnTop === undefined || mlTop === undefined) { return null; }
+  return churnTop && mlTop ? 1 : churnTop || mlTop ? 2 : 3;
+}
 
 export interface CsvFile {
   path: string; added_lines: number | null; deleted_lines: number | null; churn: number | null;
   touching_commits: number | null; contributor_count: number | null; loc?: number | null;
   relative_churn?: number | null; recency_days?: number | null; function_count?: number | null;
-  max_complexity?: number | null; missing_flags?: Record<string, string>; risk_score: number | null;
+  max_complexity?: number | null; missing_flags?: Record<string, string>;
 }
 export interface CsvFunction {
   file_path: string; qualified_name: string; start_line: number; end_line: number;
@@ -27,16 +41,18 @@ export interface CsvInput {
   warnings: Array<{ code?: string; message: string; file_path?: string | null; next_action?: string | null }>;
   review_priority?: Record<string, { rank: number; top: boolean; warnings?: Array<{ code: string; reason: string }> }>;
   pilot_scores?: Record<string, number>;
+  ml_ranking?: { model: string; files: Record<string, { rank: number; top: boolean; score: number }> };
+  code_health?: { policy: string; files: Record<string, { score: number; level: string; hotspot: boolean | null }> };
 }
 
 export const CSV_COLUMNS = [
   'record_type', 'file_path', 'function_name', 'start_line', 'end_line',
-  'review_rank', 'review_top20', 'churn', 'added_lines', 'deleted_lines', 'touching_commits',
+  'review_rank', 'review_top20', 'ml_rank', 'ml_top20', 'ml_score', 'review_tier', 'code_health', 'code_health_level', 'hotspot', 'churn', 'added_lines', 'deleted_lines', 'touching_commits',
   'contributor_count', 'recency_days', 'loc', 'relative_churn', 'function_count', 'max_complexity',
-  'raw_complexity', 'function_priority_percentile', 'pilot_score', 'risk_score',
+  'raw_complexity', 'function_priority_percentile', 'pilot_score',
   'warning_code', 'warning_message', 'missing_flags',
   'scan_id', 'revision', 'full_commit_hash', 'data_source', 'feature_schema_version', 'result_schema_version',
-  'history_policy', 'history_complete', 'file_priority_policy', 'function_priority_policy', 'csv_schema',
+  'history_policy', 'history_complete', 'file_priority_policy', 'ml_ranking_model', 'review_tier_policy', 'code_health_policy', 'function_priority_policy', 'csv_schema',
 ] as const;
 type Column = typeof CSV_COLUMNS[number];
 type Row = Partial<Record<Column, string | number | boolean | null | undefined>>;
@@ -62,6 +78,9 @@ export function buildCsv(result: CsvInput): string {
     result_schema_version: result.result_schema_version, history_policy: result.configuration?.history_policy,
     history_complete: result.history_complete,
     file_priority_policy: result.review_priority ? 'within_repo_top20_log_churn_v3' : undefined,
+    ml_ranking_model: result.ml_ranking ? `${result.ml_ranking.model} (experimental)` : undefined,
+    review_tier_policy: result.ml_ranking && result.review_priority ? REVIEW_TIER_POLICY : undefined,
+    code_health_policy: result.code_health ? `${result.code_health.policy} (rule-based, not validated)` : undefined,
     function_priority_policy: (result.functions ?? []).some(fn => fn.priority_percentile != null) ? 'function-complexity-percentile-v1' : undefined,
     csv_schema: CSV_SCHEMA,
   };
@@ -71,11 +90,15 @@ export function buildCsv(result: CsvInput): string {
   const rows: Row[] = [];
   for (const file of files) {
     const p = priority?.[file.path];
+    const ml = result.ml_ranking?.files[file.path];
+    const health = result.code_health?.files[file.path];
     rows.push({ ...base, record_type: 'file', file_path: file.path, review_rank: p?.rank, review_top20: p ? p.top : undefined,
+      ml_rank: ml?.rank, ml_top20: ml ? ml.top : undefined, ml_score: ml?.score, review_tier: reviewTier(p?.top, ml?.top),
+      code_health: health?.score, code_health_level: health?.level, hotspot: health?.hotspot ?? undefined,
       churn: file.churn, added_lines: file.added_lines, deleted_lines: file.deleted_lines, touching_commits: file.touching_commits,
       contributor_count: file.contributor_count, recency_days: file.recency_days, loc: file.loc, relative_churn: file.relative_churn,
       function_count: file.function_count, max_complexity: file.max_complexity, pilot_score: result.pilot_scores?.[file.path],
-      risk_score: file.risk_score, missing_flags: flags(file.missing_flags) });
+      missing_flags: flags(file.missing_flags) });
     for (const warning of p?.warnings ?? []) {
       rows.push({ ...base, record_type: 'warning', file_path: file.path, warning_code: warning.code, warning_message: warning.reason });
     }

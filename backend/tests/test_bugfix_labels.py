@@ -177,7 +177,7 @@ def test_probability_is_on_by_default_and_calibrated_to_the_repo_rate(service):
     r = client.get(url + "/defect-probability")
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["status"] == "validated_holdout_v5" and data["official_risk_score_enabled"] is False
+    assert data["status"] == "validated_holdout_v5" and "risk_score" not in data
     assert data["validation"]["gates_passed"] == ["H1", "H2", "H3", "H4", "H5"] and data["validation"]["reproduction_h5"] == "passed"
     files = data["files"]
     assert {f["path"] for f in files} == {f"pkg/{n}.py" for n in "abcde"}  # tests/ excluded
@@ -260,3 +260,45 @@ def test_frozen_params_are_checked():
     p = load_params()
     assert p["model"] == "gira-defect-probability-v5"
     assert p["phi"] == 8 and p["m"] == 2 and math.isclose(p["mu0"], 0.0862, abs_tol=1e-3)
+
+
+
+def test_probability_lists_unscored_files_and_has_no_risk_score(service):
+    client, url, _ = service()
+    label_all(client, url)
+    data = client.get(url + "/defect-probability").json()
+    assert not any("risk_score" in key for key in data)
+    assert all(set(f) & {"risk_score", "risk_score_reason"} == set() for f in data["files"])
+    assert data["unscored_files"] and all(u["reason"] == "OUT_OF_SCOPE" for u in data["unscored_files"])
+    assert not {u["path"] for u in data["unscored_files"]} & {f["path"] for f in data["files"]}
+    info = client.get("/api/v1/repository/labeling").json()
+    assert info["required_permission"] == "push" and not any("risk_score" in key for key in info)
+
+
+def test_research_labels_from_an_older_database_never_count(service, tmp_path):
+    client, url, _ = service()
+    label_all(client, url)
+    db = sqlite3.connect(tmp_path / "db.sqlite3")
+    with db:
+        db.execute("UPDATE bugfix_labels SET permission='research'")
+    db.close()
+    candidates = client.get(url + "/bugfix-candidates").json()
+    assert candidates["labeled"] == 0 and candidates["complete"] is False
+    assert client.get(url + "/defect-probability").json()["error"]["code"] == "LABELS_INSUFFICIENT"
+
+
+def test_scans_stored_with_the_retired_risk_score_field_still_load(service, tmp_path):
+    client, url, _ = service()
+    before = client.get(url + "/result").json()
+    db = sqlite3.connect(tmp_path / "db.sqlite3")
+    with db:
+        for scan_id, result in db.execute("SELECT scan_id, result_json FROM scans").fetchall():
+            report = json.loads(result)
+            for item in report["files"]:
+                item["risk_score"] = None
+            db.execute("UPDATE scans SET result_json=? WHERE scan_id=?", (json.dumps(report), scan_id))
+    db.close()
+    after = client.get(url + "/result")
+    assert after.status_code == 200, after.text
+    assert after.json() == before and all("risk_score" not in f for f in after.json()["files"])
+    assert client.get(url + "/code-health").status_code == 200

@@ -34,11 +34,6 @@
           "title": "Contributor Count",
           "type": "integer"
         },
-        "risk_score": {
-          "default": null,
-          "title": "Risk Score",
-          "type": "null"
-        },
         "functions": {
           "default": null,
           "title": "Functions",

@@ -12,7 +12,7 @@ test('success follows accepted/running/completed and returns the backend fixture
   const result = await scanStub(fixtures, 'success', state => states.push(state), immediate);
   assert.deepEqual(states.map(state => state.status), ['accepted', 'running', 'completed']);
   assert.equal(states[1].progress_percent, null);
-  assert.equal(result.files[0].risk_score, null);
+  assert.ok(!('risk_score' in result.files[0]));
   assert.equal(result.files[0].functions, null);
   assert.deepEqual(result, JSON.parse(fs.readFileSync(path.join(__dirname, '../../backend/fixtures/api-v1/result-success.json'), 'utf8')));
 });
@@ -40,7 +40,7 @@ test('report escapes untrusted names and clearly labels sample data', async () =
   assert.doesNotMatch(html, /<script>|<img|<svg/);
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /DEMO \/ STUB/);
-  assert.match(html, /<td>None<\/td>/);
+  assert.doesNotMatch(html, /Risk score/);  // risk_score is hidden from users
 });
 
 test('registered command handles no workspace, success, duplicate scans, failure recovery and picker cancellation', async () => {
@@ -53,7 +53,8 @@ test('registered command handles no workspace, success, duplicate scans, failure
   const folder = { name: 'demo', uri: {} };
   const api = {
     commands: { registerCommand: (name, handler) => { commands.set(name, handler); return { dispose() {} }; } },
-    workspace: { workspaceFolders: undefined, getConfiguration: () => ({ get: key => key === 'mode' ? 'stub' : scenario }) },
+    workspace: { workspaceFolders: undefined, getConfiguration: () => ({ get: key => key === 'mode' ? 'stub' : scenario }),
+      onDidChangeConfiguration: () => ({ dispose() {} }) },
     ProgressLocation: { Notification: 15 }, ViewColumn: { One: 1 },
     window: {
       showQuickPick: async () => 'Workspace local',

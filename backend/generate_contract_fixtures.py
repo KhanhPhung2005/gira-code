@@ -19,7 +19,7 @@ for state in ("accepted", "running", "completed", "failed"):
         total_files=1 if state == "completed" else None, started_at=None if state == "accepted" else "2026-10-23T03:00:00Z",
         deadline_at=None, warnings=[], error=dict(code="WORKER_FAILED", message="The scan could not be completed.", retryable=False, request_id=None, details={}) if state == "failed" else None))
 result = dict(result_schema_version="git-report-s1-v1", feature_schema_version="file-git-v1-draft", scan_id=SID, repository_id="5f1c2b1a-7c3e-4a5b-9d10-0a1b2c3d4e5f", revision="HEAD", full_commit_hash=SHA,
-    files=[dict(path="sample.py", added_lines=2, deleted_lines=0, churn=2, touching_commits=1, contributor_count=1, risk_score=None, functions=None)], warnings=[])
+    files=[dict(path="sample.py", added_lines=2, deleted_lines=0, churn=2, touching_commits=1, contributor_count=1, functions=None)], warnings=[])
 save("result-success", result)
 save("result-empty", {**result, "files": []})
 from backend.api import report_warning
@@ -32,7 +32,7 @@ for name, code, message in [
     ("error-not-found", "SCAN_NOT_FOUND", "The scan ID does not exist in this session."),
     ("error-result", "RESULT_NOT_READY", "The scan has no completed result.")]:
     save(name, dict(error=dict(code=code, message=message, request_id="79fe197c-9955-4429-a706-b81330d29a07", retryable=False, details={})))
-save("design-only-functions", dict(design_only=True, implemented=False, file="sample.py", functions=[dict(name="example", start_line=1, end_line=2, risk_score=None)], policy_status="pending"))
+save("design-only-functions", dict(design_only=True, implemented=False, file="sample.py", functions=[dict(name="example", start_line=1, end_line=2)], policy_status="pending"))
 save("functions-not-run", dict(
     scan_id=SID,
     full_commit_hash=SHA,

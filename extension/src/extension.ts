@@ -2,23 +2,87 @@ import * as vscode from 'vscode';
 import { join } from 'node:path';
 import { scanStub, Scenario, ScanResult } from './stub';
 import { renderReport } from './report';
-import { scanService, fetchPilotScores, fetchReviewPriority, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
+import { scanService, fetchPilotScores, fetchReviewPriority, fetchMlRanking, fetchCodeHealth, normalizeEndpoint, explainError, ServiceError, progressMessage } from './client';
 import { DashboardPanel } from './dashboard';
 import { GiraSidebarProvider } from './sidebar';
 import { GiraStatusBar } from './status';
 import { AnnotationController } from './editorAnnotations';
+import { CodeWarnings } from './codeWarnings';
+import { fileContexts } from './fileContext';
+import { BackendManager } from './backendLauncher';
+
+let backend: BackendManager | undefined;
+
+export function deactivate(): Promise<void> | undefined {
+  return backend?.stop();
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('GIRA');
+  const codeWarnings = typeof vscode.workspace.registerTextDocumentContentProvider === 'function' && typeof vscode.languages?.createDiagnosticCollection === 'function'
+    && typeof vscode.window.createTextEditorDecorationType === 'function' ? new CodeWarnings() : undefined;
+  if (codeWarnings) { context.subscriptions.push(codeWarnings); }
+  context.subscriptions.push(vscode.commands.registerCommand('gira.showCodeWarnings', () => codeWarnings?.open()));
+  context.subscriptions.push(vscode.commands.registerCommand('gira.openReviewedSource', (file: string, line?: number) => codeWarnings?.open(file, line)));
+
   let scanning = false;
   let active: AbortController | undefined;
   let panel: vscode.WebviewPanel | undefined;
   let previous: { result: ScanResult; name: string; stub: boolean } | undefined;
-  // Sidebar ML line: 'ranking' = experimental within-repo review priority, 'pilot' = unvalidated pilot model.
+  // Sidebar ML line: 'ranking' = within-repo review priority (evaluated on holdout v6), 'pilot' = unvalidated pilot model.
   let mlState: 'off' | 'pilot' | 'ranking' = 'off';
   const statusBar = typeof vscode.window.createStatusBarItem === 'function' ? new GiraStatusBar(context.secrets) : undefined;
   if (statusBar) { context.subscriptions.push(statusBar); }
   context.subscriptions.push(output, { dispose: () => { active?.abort(); panel?.dispose(); } });
+
+  // The extension starts the bundled backend itself (gira.backend.autoStart). Test hosts without global storage skip it.
+  const backendOutput = context.globalStorageUri ? vscode.window.createOutputChannel('GIRA Backend') : undefined;
+  backend = context.globalStorageUri && backendOutput ? new BackendManager({
+    storageDir: context.globalStorageUri.fsPath,
+    backendRoot: join(context.extensionPath, 'backend-bundle'),
+    secrets: context.secrets,
+    log: line => backendOutput.appendLine(line),
+    pythonPath: () => vscode.workspace.getConfiguration('gira').get<string>('pythonPath', '') || undefined,
+  }) : undefined;
+  if (backendOutput) { context.subscriptions.push(backendOutput, { dispose: () => { void backend?.stop(); } }); }
+
+  function autoStartFor(folderPath: string | undefined): string | undefined {
+    const config = vscode.workspace.getConfiguration('gira');
+    if (!backend || !folderPath || !vscode.workspace.isTrusted || config.get<string>('mode', 'service') === 'stub'
+        || !config.get<boolean>('backend.autoStart', true)) { return; }
+    return normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765'));
+  }
+
+  /** Starts (or reuses) the backend for this folder. Returns false only when auto-start was attempted and failed. */
+  async function ensureBackend(folderPath: string | undefined, interactive: boolean, restart = false): Promise<boolean> {
+    let endpoint: string | undefined;
+    try { endpoint = autoStartFor(folderPath); } catch { return true; }  // invalid serviceUrl is reported by the caller
+    if (!endpoint || !backend) { return true; }
+    const manager = backend, target = endpoint;
+    try {
+      const outcome = await vscode.window.withProgress({
+        location: interactive ? vscode.ProgressLocation.Notification : vscode.ProgressLocation.Window, title: 'GIRA: Starting backend…',
+      }, () => restart ? manager.restart(target, folderPath!) : manager.ensure(target, folderPath!));
+      if (outcome === 'started') { void statusBar?.refresh(); }
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      backendOutput?.appendLine(message);
+      if (interactive) {
+        void vscode.window.showErrorMessage(`GIRA: ${message}`, 'Show log').then(choice => { if (choice) { backendOutput?.show(); } });
+      }
+      return false;
+    }
+  }
+  context.subscriptions.push(vscode.commands.registerCommand('gira.restartBackend', async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (!folder) { void vscode.window.showWarningMessage('GIRA: Open a Git root folder first.'); return; }
+    if (!autoStartFor(folder.uri.fsPath)) { void vscode.window.showWarningMessage('GIRA: Turn on gira.backend.autoStart (and service mode) to let GIRA manage the backend.'); return; }
+    if (await ensureBackend(folder.uri.fsPath, true, true)) {
+      void vscode.window.showInformationMessage('GIRA: Backend restarted.');
+      void refreshContext();
+    }
+  }));
   // PB16 editor decorations/hovers; test stubs of `vscode` may not provide the decoration API.
   const annotations = typeof vscode.window.createTextEditorDecorationType === 'function' ? new AnnotationController() : undefined;
   if (annotations) { context.subscriptions.push(annotations); }
@@ -47,6 +111,8 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!panel) { return; }
     const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
     const config = vscode.workspace.getConfiguration('gira');
+    // The dashboard's Revision box starts from gira.revision instead of a hard-coded HEAD.
+    panel.post({ command: 'configuredRevision', revision: config.get<string>('revision', 'HEAD') || 'HEAD' });
     if (config.get<string>('mode', 'service') === 'stub') {
       panel.post({ command: 'repository', status: 'demo', workspacePath });
       return;
@@ -54,6 +120,7 @@ export function activate(context: vscode.ExtensionContext): void {
     let endpoint: string;
     try { endpoint = normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765')); }
     catch { panel.post({ command: 'repository', status: 'invalid_config', workspacePath }); return; }
+    await ensureBackend(workspacePath || undefined, false);
     const token = await context.secrets.get(`session:${endpoint}`);
     if (!token) { panel.post({ command: 'repository', status: 'missing_token', workspacePath, endpoint }); return; }
     const controller = new AbortController();
@@ -78,15 +145,33 @@ export function activate(context: vscode.ExtensionContext): void {
         rootPath: repository.root_path, branch: typeof repository.branch === 'string' ? repository.branch : null,
         fullCommitHash: repository.full_commit_hash, shallow: repository.shallow === true,
         configuration: repository.configuration, warnings: repository.warnings,
-        pilotModelEnabled: health.pilot_model_enabled === true });
+        pilotModelEnabled: health.pilot_model_enabled === true,
+        probabilityEnabled: health.defect_probability === undefined ? null : health.defect_probability !== 'off',
+        mlRankingAvailable: health.ml_ranking === 'experimental' });
       sidebar.post({ command: 'state', scanning, hasResult: !!previous, files: previous?.result.files.length ?? null,
         functions: previous?.result.functions?.length ?? null, warnings: previous?.result.warnings.length ?? 0,
-        ml: mlState === 'off' && health.pilot_model_enabled === true ? 'pilot' : mlState });
+        ml: mlState !== 'off' ? mlState : health.ml_ranking === 'experimental' ? 'available' : health.pilot_model_enabled === true ? 'pilot' : 'off' });
     } catch {
       panel.post({ command: 'repository', status: 'offline', workspacePath, endpoint });
     } finally { clearTimeout(timeout); }
   }
   context.subscriptions.push(vscode.commands.registerCommand('gira.refreshContext', refreshContext));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+    if (event.affectsConfiguration('gira.revision')) { void refreshContext(); }
+  }));
+  const startForWorkspace = () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (folder?.uri.scheme === 'file') { void ensureBackend(folder.uri.fsPath, false).then(() => refreshContext()); }
+  };
+  if (backend) {
+    startForWorkspace();
+    if (typeof vscode.workspace.onDidChangeWorkspaceFolders === 'function') {
+      context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(startForWorkspace));
+    }
+    if (typeof vscode.workspace.onDidGrantWorkspaceTrust === 'function') {
+      context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(startForWorkspace));
+    }
+  }
 
   async function sessionToken(endpoint: string, replace = false): Promise<string | undefined> {
     const key = `session:${endpoint}`;
@@ -141,6 +226,8 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage('GIRA: A real scan needs a trusted local workspace.'); return;
       }
       const endpoint = stub ? '' : normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765'));
+      // A GitHub URL scan runs on the backend of the open workspace, so it is started for that folder too.
+      if (!stub && !await ensureBackend((folder ?? folders?.[0])?.uri.fsPath, true)) { return; }
       const token = stub ? '' : await sessionToken(endpoint);
       if (token === undefined) { return; }
       active = new AbortController();
@@ -183,8 +270,14 @@ export function activate(context: vscode.ExtensionContext): void {
       });
       previous = { result, name, stub };
       let reviewPriority: Awaited<ReturnType<typeof fetchReviewPriority>>;
+      codeWarnings?.setReport(stub ? undefined : result, stub ? undefined : {
+        endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token, root: folder?.uri,
+      });
       sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
         functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
+      // A real scan (local or GitHub URL) always shows the full dashboard: review priority, ML ranking, tiers and
+      // code health. The plain HTML report, which only has the Git counts, stays for stub (demo) scans.
+      if (!stub && !DashboardPanel.current) { DashboardPanel.show(context.extensionUri); }
       if (DashboardPanel.current) {
         const pilotScores = stub ? undefined : await fetchPilotScores({ endpoint, token, githubSessionId,
           requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
@@ -194,14 +287,23 @@ export function activate(context: vscode.ExtensionContext): void {
           requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
           scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
         }, result.scan_id, result.files.map(file => file.path));
-        mlState = reviewPriority ? 'ranking' : pilotScores ? 'pilot' : 'off';
+        const mlRanking = stub ? undefined : await fetchMlRanking({ endpoint, token, githubSessionId,
+          requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
+          scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
+        }, result.scan_id, result.files.map(file => file.path));
+        const codeHealth = stub ? undefined : await fetchCodeHealth({ endpoint, token, githubSessionId,
+          requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
+          scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
+        }, result.scan_id, result.files.map(file => file.path));
+        mlState = reviewPriority || mlRanking ? 'ranking' : pilotScores ? 'pilot' : 'off';
+        if (!stub) { codeWarnings?.setRanking(result.scan_id, fileContexts(reviewPriority, mlRanking, codeHealth)); }
         sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
           functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });
-        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores, review_priority: reviewPriority,
+        DashboardPanel.current.result({ ...result, demo: stub, pilot_scores: pilotScores, review_priority: reviewPriority, ml_ranking: mlRanking, code_health: codeHealth,
           workspace_path: githubUrl ?? folder!.uri.fsPath }, folder?.uri, stub ? undefined : { endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token });
       } else {
         if (!panel) {
-          panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Report', vscode.ViewColumn.One, { enableScripts: false, localResourceRoots: [] });
+          panel = vscode.window.createWebviewPanel('gira.scanReport', 'GIRA — Report', vscode.ViewColumn.One, { enableScripts: false, enableCommandUris: ['gira.showCodeWarnings', 'gira.openReviewedSource'], localResourceRoots: [] });
           panel.onDidDispose(() => { panel = undefined; previous = undefined; }, undefined, context.subscriptions);
         }
         panel.title = stub ? 'GIRA — Simulated result' : 'GIRA — Git result';

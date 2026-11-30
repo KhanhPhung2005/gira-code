@@ -19,6 +19,7 @@ export type Probability = {
   status: 'validated_holdout_v5'; reproduction_h5: string; horizon_days: number; labels_used: number; product_files: number; excluded_files: number;
   repository_rate: { estimate: number; interval90: [number, number]; past_quarter_rates: number[]; missed_fix_rate: number };
   files: Array<{ path: string; churn: number | null; probability: number; interval90: [number, number] }>;
+  unscored_files: string[];
 };
 export type Failure = { code: string; message: string; details?: Record<string, unknown> };
 export type Outcome<T> = { ok: true; value: T } | { ok: false; error: Failure };
@@ -29,6 +30,9 @@ const unit = (value: unknown): value is number => typeof value === 'number' && N
 const interval = (value: unknown): value is [number, number] =>
   Array.isArray(value) && value.length === 2 && unit(value[0]) && unit(value[1]) && value[0] <= value[1];
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+/** GIRA has no risk score: a payload that still carries one is rejected. */
+const noScoreClaim = (v: Record<string, any>): boolean =>
+  !Object.keys(v).some(key => key === 'risk_score' || key === 'risk_score_reason' || key === 'official_risk_score_enabled');
 
 const MESSAGES = (): Record<string, string> => ({
   GITHUB_TOKEN_REQUIRED: 'Sign in to GitHub to label commits.',
@@ -112,7 +116,7 @@ export async function fetchProbability(access: LabelAccess): Promise<Outcome<Pro
   const v = result.value;
   if (!object(v) || v.scan_id !== access.scanId || v.full_commit_hash !== access.hash || v.status !== 'validated_holdout_v5' || !object(v.validation) || v.validation.holdout !== 'v5' ||
       typeof v.validation.reproduction_h5 !== 'string' ||
-      v.official_risk_score_enabled !== false || !Array.isArray(v.files) || !object(v.repository_rate) ||
+      !noScoreClaim(v) || !Array.isArray(v.files) || !Array.isArray(v.unscored_files) || !object(v.repository_rate) ||
       !unit(v.repository_rate.estimate) || !interval(v.repository_rate.interval90) || !unit(v.repository_rate.missed_fix_rate) ||
       !Array.isArray(v.repository_rate.past_quarter_rates) || !v.repository_rate.past_quarter_rates.every(unit) ||
       !count(v.labels_used) || !count(v.product_files) || !count(v.excluded_files) || !count(v.horizon_days)) { return invalid(); }
@@ -120,11 +124,17 @@ export async function fetchProbability(access: LabelAccess): Promise<Outcome<Pro
   for (const f of v.files as unknown[]) {
     if (!object(f) || typeof f.path !== 'string' || !access.paths.has(f.path) || seen.has(f.path) || !unit(f.probability) ||
         !interval(f.interval90) || f.probability < f.interval90[0] - 1e-9 || f.probability > f.interval90[1] + 1e-9 ||
-        !(f.churn === null || count(f.churn))) { return invalid(); }
+        !(f.churn === null || count(f.churn)) || !noScoreClaim(f)) { return invalid(); }
     seen.add(f.path);
   }
-  if (v.files.length !== v.product_files) { return invalid(); }
+  for (const u of v.unscored_files as unknown[]) {
+    if (!object(u) || typeof u.path !== 'string' || !access.paths.has(u.path) || seen.has(u.path) || typeof u.reason !== 'string' ||
+        !noScoreClaim(u)) { return invalid(); }
+    seen.add(u.path);
+  }
+  if (v.files.length !== v.product_files || v.unscored_files.length !== v.excluded_files) { return invalid(); }
   return { ok: true, value: { status: v.status, reproduction_h5: v.validation.reproduction_h5, horizon_days: v.horizon_days, labels_used: v.labels_used,
     product_files: v.product_files, excluded_files: v.excluded_files, repository_rate: v.repository_rate as Probability['repository_rate'],
-    files: v.files.map((f: any) => ({ path: f.path, churn: f.churn, probability: f.probability, interval90: f.interval90 })) } };
+    files: v.files.map((f: any) => ({ path: f.path, churn: f.churn, probability: f.probability, interval90: f.interval90 })),
+    unscored_files: v.unscored_files.map((u: any) => u.path) } };
 }

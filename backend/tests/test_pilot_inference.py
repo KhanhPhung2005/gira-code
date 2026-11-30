@@ -48,14 +48,14 @@ def test_pilot_scores_real_extractor_features_without_changing_report(tmp_path, 
     monkeypatch.setattr(extraction, "_git_env", fixture_git_env)
     create_demo(repo)
     report = extract(repo).model_dump(mode="json")
-    assert report["files"] and all(file["risk_score"] is None for file in report["files"])
+    assert report["files"] and all("risk_score" not in file for file in report["files"])
     model = tmp_path / "pilot.joblib"
     pilot_artifact(model)
     scorer = PilotScorer(model)
     scores = scorer.score(report)
     assert [item["path"] for item in scores] == [file["path"] for file in report["files"]]
     assert all(0 <= item["pilot_score"] <= 1 for item in scores)
-    assert all(file["risk_score"] is None for file in report["files"])
+    assert all("risk_score" not in file for file in report["files"])
 
     database = tmp_path / "scans.sqlite3"
     plain = create_app(repo, "test-token", database)

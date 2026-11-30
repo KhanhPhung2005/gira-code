@@ -13,8 +13,8 @@ function serve(body, status = 200) {
   });
 }
 const valid = {
-  scan_id: 'scan-1', status: 'experimental_ranking', policy: 'within_repo_top20_log_churn_v3',
-  official_risk_score_enabled: false, probability_available: false, flagged: 1, total: 2,
+  scan_id: 'scan-1', status: 'evaluated_ranking_holdout_v6', policy: 'within_repo_top20_log_churn_v3',
+  probability_available: false, flagged: 1, total: 2,
   files: [{ path: 'b.py', rank: 1, priority: 'top' }, { path: 'a.py', rank: 2, priority: 'normal' }],
 };
 async function call(body, paths, status) {
@@ -52,7 +52,7 @@ test('review priority is dropped when it does not cover the scan', async () => {
   assert.equal(await call(valid, ['a.py']), undefined);
 });
 test('review priority refuses anything claiming to be an official probability', async () => {
-  assert.equal(await call({ ...valid, official_risk_score_enabled: true }, ['a.py', 'b.py']), undefined);
+  assert.equal(await call({ ...valid, official_risk_score_enabled: false }, ['a.py', 'b.py']), undefined);
   assert.equal(await call({ ...valid, probability_available: true }, ['a.py', 'b.py']), undefined);
 });
 test('review priority flag count must match the payload', async () => {

@@ -1,0 +1,26 @@
+{
+ "model": "gira-rank-v6",
+ "type": "pairwise-logistic-regression-on-within-repo-ranks",
+ "features": [
+  "churn",
+  "executable_loc",
+  "commits_365d"
+ ],
+ "transform": "percentile rank of each feature inside the repo-snapshot",
+ "weights": {
+  "churn": 1.164654,
+  "executable_loc": 2.255345,
+  "commits_365d": 1.544451
+ },
+ "score": "sum(weight * rank); higher = review first",
+ "label_policy": "szz-fragment-bugfix-90d-v6-r123",
+ "feature_schema": "gira-features-v6",
+ "fitted_on": {
+  "rows": 9432,
+  "positives": 678,
+  "repos": 20
+ },
+ "pairs_per_snapshot": 400,
+ "seed": 0,
+ "status": "candidate_not_validated"
+}

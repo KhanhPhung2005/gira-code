@@ -6,8 +6,7 @@
     {
       "name": "example",
       "start_line": 1,
-      "end_line": 2,
-      "risk_score": null
+      "end_line": 2
     }
   ],
   "policy_status": "pending"

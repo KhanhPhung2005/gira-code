@@ -1,4 +1,6 @@
-# Hướng dẫn: "Ưu tiên review (thử nghiệm)" — top 20% file trong mỗi repo
+# Hướng dẫn: "Ưu tiên review" — top 20% file trong mỗi repo
+
+> **Cập nhật 19/11/2026:** trạng thái đổi từ `experimental_ranking` sang `evaluated_ranking_holdout_v6`. Quy tắc xếp hạng giữ nguyên (`within_repo_top20_log_churn_v3`). Xem mục 2 và mục 7.
 
 Cập nhật 13/11/2026 (CK-015/016). Tính năng này thay cho việc bật `risk_score` chính thức. Lý do: bằng chứng từ v2/v3 cho thấy **thứ hạng thì có ích, còn xác suất thì chưa đáng tin**.
 
@@ -7,7 +9,7 @@ Cập nhật 13/11/2026 (CK-015/016). Tính năng này thay cho việc bật `ri
 - Sau mỗi lần quét, backend xếp các file Python sản phẩm trong **cùng repo** theo `z_churn = (log1p(churn) − trung bình repo) / độ lệch chuẩn repo`. Khi churn bằng nhau, file xếp theo tên.
 - **20% file đầu** (làm tròn lên) được gắn `priority = "top"`. Dashboard hiển thị cột **Ưu tiên review** với nhãn `#hạng · Top 20%`.
 - Thứ tự này đúng bằng thứ tự của model Logistic Regression v3 đã đóng băng (`gira_risk_v3_frozen.joblib`) trong một repo, vì các feature cấp repo như nhau cho mọi file. Do đó backend không cần nạp file pickle hay scikit-learn.
-- `risk_score` của file **vẫn là `null`**. API luôn trả `official_risk_score_enabled: false` và `probability_available: false`. Extension từ chối payload nào trái với điều này.
+- API luôn trả `probability_available: false` và không có trường risk score nào. Extension từ chối payload nào trái với điều này.
 
 ## 2. Vì sao chỉ là thứ hạng
 
@@ -15,18 +17,19 @@ Cập nhật 13/11/2026 (CK-015/016). Tính năng này thay cho việc bật `ri
 |---|---|---|
 | Holdout v2 (5 repo, 167 file) | 0,583 ✓ | Trượt: ECE 0,20, gắn cờ 43% |
 | Holdout v3 (7 repo, 411 file) | 0,333 ✓ | Trượt: Brier kém tham chiếu, sai số theo repo 0,108 |
+| Holdout v6 (23 repo, 1.499 file, 87 file dương ở 10 repo) | 0,586 ✓ (ngẫu nhiên kỳ vọng 0,203; chênh +0,383, KTC 95% [+0,280; +0,544]) | Không áp dụng. Xác suất dùng model v5 |
 
 Chi tiết: `D:\CAPSTONE\outputs\ml_pilot\gira_risk_score_v2_2026-11-13\reports\` và `..._v3_2026-11-13\reports\`.
 
-**Cách nói khi demo hoặc bảo vệ:** "GIRA gợi ý 20% file nên review trước. Trên dữ liệu kiểm chứng chưa từng dùng để huấn luyện, nhóm file này chứa 33–58% số file có commit sửa lỗi trong 90 ngày sau, so với 20% nếu chọn ngẫu nhiên. GIRA không đưa ra xác suất lỗi, vì bài kiểm hiệu chỉnh xác suất chưa đạt."
+**Cách nói khi demo hoặc bảo vệ:** "GIRA gợi ý 20% file nên review trước. Trên bộ kiểm tra độc lập lớn nhất (holdout v6, 1.499 file, nhãn do người duyệt), nhóm file này chứa 58,6% số file bị sửa lỗi trong 90 ngày sau, so với khoảng 20% nếu chọn ngẫu nhiên. Xác suất lỗi từng file lấy từ model v5, đã kiểm định riêng."
 
 ## 3. API
 
 `GET /api/v1/scans/{scan_id}/review-priority` (cùng Bearer token; route này cũng có dưới `/github/{session}/…`).
 
 ```json
-{"scan_id": "...", "status": "experimental_ranking", "policy": "within_repo_top20_log_churn_v3",
- "budget": 0.2, "total": 41, "flagged": 9, "official_risk_score_enabled": false,
+{"scan_id": "...", "status": "evaluated_ranking_holdout_v6", "policy": "within_repo_top20_log_churn_v3",
+ "budget": 0.2, "total": 41, "flagged": 9,
  "probability_available": false,
  "files": [{"path": "src/a.py", "churn": 1520.0, "z_churn": 1.84, "rank": 1, "priority": "top", "percentile": 0.024}]}
 ```
@@ -102,3 +105,12 @@ Các file khác trong nhánh không bị đụng tới. Chưa có commit Git nà
   Đây là dữ kiện để người review đọc, **không phải nguyên nhân gây lỗi**. Dashboard hiển thị ở cột "Lý do / cảnh báo".
 - **Ưu tiên hàm tách riêng khỏi thứ hạng file.** Quy tắc `function-complexity-percentile-v1`: `priority_percentile` = tỷ lệ hàm trong scan có độ phức tạp ≤ hàm này; ≥ 0,9 là top 10%. Không có nhãn lỗi theo hàm nên đây không phải dự đoán ML.
 - **Chú thích trong editor (G05/PB16):** khi mở file Python của lần quét local, cuối dòng 1 hiện thứ hạng file, cuối dòng `def` hiện độ phức tạp; rê chuột để xem giải thích. Chú thích chỉ hiện khi byte của file trên đĩa trùng blob Git đã quét (chấp nhận CRLF của Windows); file đã sửa hoặc chưa lưu sẽ ẩn chú thích và báo cần quét lại. Tắt/bật: lệnh `GIRA: Bật/tắt chú thích trong editor` hoặc setting `gira.annotations.enabled`.
+
+## 7. Quyết định 19/11/2026: bỏ nhãn "thử nghiệm" cho thứ hạng
+
+- **Bằng chứng:** `D:\CAPSTONE\outputs\ml_pilot\gira_holdout_v6_2026-11-17\reports\churn_vs_random_v6_posthoc.json` (script `posthoc\churn_vs_random_v6.py`). Đầu vào: `holdout_v6_result.json` (sha256 59d4f8ec…) và `data/holdout_v6_v6.jsonl` (sha256 ef2324aa…). Không chấm lại model nào.
+  - Churn bắt 51/87 file dương (0,586). Chọn ngẫu nhiên cùng số file thì kỳ vọng 0,203.
+  - Chênh lệch +0,383, KTC 95% bootstrap theo repo [+0,280; +0,544]; P chính xác (siêu bội) = 7,6·10⁻¹⁷. Có 8/10 repo cao hơn ngẫu nhiên.
+- **Giới hạn trung thực:** phép so với ngẫu nhiên được làm **sau khi chấm** và **không đăng ký trước**; trong giao thức v6, churn chỉ là mốc so sánh. Vì vậy trạng thái ghi "evaluated" (đã đánh giá), không ghi "validated" (đã kiểm định).
+- **Không đổi:** công thức xếp hạng, ngân sách 20%, `probability_available = false`. rank_v6 và rank_v6_szz vẫn không dùng (kết luận FAIL_KEEP_CHURN).
+- **Đổi:** `status` của `/review-priority`, extension chỉ chấp nhận trạng thái mới (backend và extension phải cập nhật cùng nhau), nhãn sidebar "Review ranking (top 20%, holdout v6)", badge dashboard "Review priority (holdout v6)".

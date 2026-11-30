@@ -20,7 +20,7 @@ function data() {
     configuration:{history_scope:'all',history_policy:'first-parent-rename50-v1',function_policy:policy},
     files:[{path:'sample.py',added_lines:1,deleted_lines:0,churn:1,touching_commits:1,contributor_count:1,
       loc:206,executable_loc:206,function_count:103,max_complexity:1,relative_churn:1/206,change_frequency:1/90,file_age_days:0,recency_days:0,
-      missing_flags:{},risk_score:null,function_analysis_status:'completed'}] };
+      missing_flags:{},function_analysis_status:'completed'}] };
   return {manifest,items,summary};
 }
 async function service(t, mode='ok') {

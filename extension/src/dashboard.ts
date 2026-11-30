@@ -50,11 +50,20 @@ export class DashboardPanel {
         case 'setToken':
           await vscode.commands.executeCommand('gira.setSessionToken');
           break;
+        case 'codeWarnings':
+          await vscode.commands.executeCommand('gira.showCodeWarnings');
+          break;
         case 'openFile': {
           const folder = this.scannedRoot;
           const relative = message.path;
-          if (!folder || typeof relative !== 'string' || !relative || path.isAbsolute(relative) ||
-              relative.includes('\\') || relative.split('/').some((part: string) => part === '..' || part === '.')) { return; }
+          const report = this.lastResult as { files?: Array<{ path: string }> } | undefined;
+          if (typeof relative !== 'string' || !relative || path.isAbsolute(relative) ||
+              relative.includes('\\') || relative.split('/').some((part: string) => part === '..' || part === '.') ||
+              !report?.files?.some(file => file.path === relative)) { return; }
+          if (!folder) {
+            void vscode.window.showInformationMessage('GIRA: Open uses local workspace files. Use Code Warnings for the pinned snapshot.');
+            return;
+          }
           const uri = vscode.Uri.joinPath(folder, ...relative.split('/'));
           try {
             const document = await vscode.workspace.openTextDocument(uri);

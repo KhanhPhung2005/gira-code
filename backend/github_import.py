@@ -68,7 +68,57 @@ def clone_public(url, destination):
                          "Could not download the public GitHub repository") from None
 
 
+SESSION_NAME = re.compile(r"[0-9a-f]{32}")
+UNLOCKED_GRACE_SECONDS = 1800  # a session without a lock file may still be cloning (clone limit is 600 s)
+
+
+def _force_remove(function, path, _info):
+    """Git marks pack files read-only; Windows refuses to delete them until the flag is cleared."""
+    os.chmod(path, 0o700)
+    function(path)
+
+
+def remove_stale_sessions(cache_root, now=None):
+    """Delete GitHub session folders that no running GIRA service still uses.
+
+    The cache root is shared by every backend on this machine. A live session holds the lock on
+    `<session>/scans.sqlite3.lock` (storage.database_owner) for as long as its service runs, so a
+    folder whose lock can be taken belongs to a stopped service: its /github/<session> mount is gone
+    and the clone can never be reached again. Folders without a lock file are only removed after a
+    grace period, because another service may still be cloning into them. Returns the removed names.
+    """
+    from backend.storage import database_owner
+    import time
+    root = Path(cache_root)
+    if not root.is_dir():
+        return []
+    now = time.time() if now is None else now
+    removed = []
+    for folder in sorted(root.iterdir()):
+        if not folder.is_dir() or not SESSION_NAME.fullmatch(folder.name):
+            continue  # never touch anything GIRA did not create
+        lock = folder / "scans.sqlite3.lock"
+        if lock.exists():
+            try:
+                with database_owner(folder / "scans.sqlite3"):
+                    pass  # the lock was free: no service owns this session any more
+            except (RuntimeError, OSError):
+                continue  # a running service still owns it
+        elif now - folder.stat().st_mtime < UNLOCKED_GRACE_SECONDS:
+            continue
+        try:
+            shutil.rmtree(folder, onexc=_force_remove)
+        except TypeError:  # Python < 3.12
+            shutil.rmtree(folder, onerror=_force_remove)
+        except OSError:
+            continue
+        removed.append(folder.name)
+    return removed
+
+
 def install_github_routes(app, token, cache_root, config, factory, pilot_model=None):
+    # Clones of earlier, stopped services are unreachable; without this they piled up (1.5 GB seen).
+    remove_stale_sessions(cache_root)
     sessions = AsyncExitStack()
     import_lock = asyncio.Lock()
     original_lifespan = app.router.lifespan_context
@@ -94,6 +144,7 @@ def install_github_routes(app, token, cache_root, config, factory, pilot_model=N
         if import_lock.locked():
             return error("SCAN_BUSY", "A GitHub import is already running", 409)
         async with import_lock:
+            await asyncio.to_thread(remove_stale_sessions, cache_root)
             session = uuid4().hex
             root = Path(cache_root) / session
             root.mkdir(parents=True)

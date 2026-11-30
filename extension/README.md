@@ -1,117 +1,103 @@
-> Cập nhật 10/11/2026: VSIX 0.2.4 có GIRA Inspector trong sidebar và dashboard React nối với `backend.sprint2_api` qua extension host. Token chỉ lưu trong VS Code SecretStorage; webview không gọi BE trực tiếp. Scan mặc định lấy Git/Python metrics thật, function pages và, nếu BE bật `--pilot-model`, điểm pilot riêng có nhãn chưa kiểm định. `risk_score` chính thức vẫn để trống.
+# GIRA extension 0.4.0
 
-## Chạy dashboard nối BE
+> Cập nhật 26/11/2026. GIRA giúp chọn **file Python nào nên review trước** dựa trên lịch sử Git tại một commit được ghim. Extension là giao diện VS Code; mọi phân tích chạy trong backend cục bộ (`backend.sprint2_api`), source code không rời khỏi máy.
 
-1. Mở Git root Python cần quét trong VS Code. Chạy BE tại cùng máy với `GIRA_SESSION_TOKEN` và `python -m backend.sprint2_api --repository <đúng-Git-root>`; nếu muốn xem điểm pilot, thêm `--pilot-model <đường-dẫn-joblib-đã-train>`.
-2. Cài `D:\CAPSTONE\outputs\gira-0.2.4-inspector.vsix` bằng Extensions → `...` → Install from VSIX. Khởi động lại cửa sổ VS Code nếu extension đang chạy bản cũ.
-3. Chọn biểu tượng GIRA ở Activity Bar → **Mở bảng điều khiển**. Nhập token qua nút **Nhập session token**, sau đó bấm **Quét repository**. Token phải là cùng giá trị BE dùng lúc khởi động.
-4. Dashboard hiển thị commit SHA, file metrics, hàm Python và cảnh báo từ BE. Nếu có pilot score, bảng ghi rõ đây là điểm thử chưa kiểm định. Bấm **Inspect** để xem mã nguồn của đúng commit đã quét.
+## 1. Chạy
 
-Thanh trạng thái dưới cùng của VS Code có `GIRA: Sẵn sàng` và `BE: ...`. BE chỉ hiện `Đã kết nối` sau khi health trả đúng engine với token đã lưu; trạng thái được kiểm lại mỗi 15 giây. Nếu không thấy thanh dưới cùng, bật **View → Appearance → Status Bar**. Màu thanh do VS Code/theme quyết định.
+**Cần có:** Python 3.10 trở lên và Git trên máy.
 
-Sidebar **GIRA Inspector** có 5 mục điều hướng như UI tham chiếu. Màn **Setup & Scan** trong editor lấy branch, SHA, shallow clone, exclusions và cảnh báo từ BE trước khi quét. Các con số demo về XGBoost/cache hit/fault simulator trong ảnh thiết kế không được đưa vào bản chạy thật khi chưa có nguồn dữ liệu tương ứng.
+**Backend tự khởi động** (mặc định, `gira.backend.autoStart = true`): mở **Git root** cần quét, bấm biểu tượng GIRA. Extension tự:
+1. tìm Python (`py -3`, `python`, `python3`, hoặc `gira.pythonPath`);
+2. lần đầu tạo môi trường riêng trong thư mục lưu trữ của extension và cài `fastapi`, `pydantic`, `uvicorn`, `numpy` (cần mạng, khoảng 20–60 giây);
+3. chạy backend đi kèm VSIX cho đúng thư mục đó ở `127.0.0.1:8765`, tạo token ngẫu nhiên, lưu vào SecretStorage. Không cần **Set Session Token**;
+4. tắt backend khi đóng VS Code. Log ở Output → **GIRA Backend**; khởi động lại bằng **GIRA: Restart Backend**.
 
-Build lại từ source: `npm --prefix extension run compile`, `npm --prefix frontend run build:extension`, rồi `python tools/build_connected_vsix.py` từ repo root. Script ghi VSIX trong `../outputs/` và không sửa VSIX 0.2.0 gốc.
+Nếu đã có backend bạn tự chạy cho đúng repo đó (và token đã lưu khớp), extension dùng luôn backend ấy. Nếu cổng 8765 đang phục vụ repo khác, extension báo lỗi chứ không tắt chương trình đó.
 
-Các bước prototype cũ bên dưới vẫn có thể dùng để thử giao diện báo cáo HTML; dashboard mới dùng API v1 của `backend.sprint2_api`.
-
-# GIRA extension — Sprint 2 (2.20 và 2.21)
-
-## Backend Sprint 2 hoàn chỉnh — 29/10/2026
-
-Extension mặc định `gira.apiVersion = v1`. Chạy `python -m backend.sprint2_api --repository <git-root>` sau khi đặt `GIRA_SESSION_TOKEN`. Báo cáo có file features, missing flags và hàm Python/complexity thật; API v1 dùng SQLite; function lấy từ endpoint riêng có phân trang. Chưa có điểm ML.
-
-Xem [hướng dẫn đầy đủ tiếng Việt](../docs/SPRINT2_NHAT_GUIDE_VI.md) để cài đặt, demo, nghiệm thu và đưa vào develop.
-
-Các mục bên dưới mô tả prototype cũ: khi chạy `backend.api`, đặt `gira.apiVersion = v1`. Sprint 1 demo vẫn dùng được với `gira.mode = stub`.
-
-## Chạy backend
-
-Mở terminal tại thư mục gốc project (chứa `backend` và `extension`):
-
+**Tự chạy backend** (đặt `gira.backend.autoStart = false`), terminal tại thư mục gốc repo GIRA:
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-api-test.lock.txt
-$env:GIRA_SESSION_TOKEN = [guid]::NewGuid().ToString('N')
-$env:GIRA_SESSION_TOKEN | Set-Clipboard
-.\.venv\Scripts\python.exe -m backend.api --repository . --port 8765
+.\.venv\Scripts\python.exe -m backend.sprint2_api --repository <Git-root-cần-quét>
 ```
+Token phiên lấy từ biến môi trường `GIRA_SESSION_TOKEN`; nếu không có, backend tạo file `.token` riêng cho repo đó trong `%LOCALAPPDATA%\GIRA\sprint2\`. Sau đó chạy **GIRA: Set Session Token**.
 
-Lệnh trên sao chép token vào clipboard để dán vào hộp nhập bảo mật của extension. Giữ terminal backend mở. Có thể thay `--repository .` bằng đường dẫn Git root khác; phải mở đúng Git root đó trong cửa sổ thử extension. Repository cần có commit để quét `HEAD`.
-
-## Chạy extension
-
-Trong terminal thứ hai tại project root:
-
+**Extension:**
 ```powershell
-npm --prefix extension ci
-npm --prefix extension run compile
+python tools/build_connected_vsix.py          # build dashboard + extension, ghi ../outputs/gira-0.4.0-code-warnings.vsix
+code --install-extension ..\outputs\gira-0.4.0-code-warnings.vsix --force
 ```
+Sau khi cài: **Developer: Reload Window**, mở **Git root** cần quét, bấm biểu tượng GIRA ở Activity Bar. Backend tự khởi động (mục trên).
 
-1. Mở project root trong VS Code, nhấn F5, chọn **Run GIRA Extension (Sprint 2 Service)**.
-2. Trong Extension Development Host, mở **đúng Git root backend đang phục vụ**, và chỉ trust workspace nếu bạn tin cậy nội dung.
-3. Ctrl+Shift+P → **GIRA: Scan**. Lần đầu, dán session token vào hộp nhập. Token lưu trong SecretStorage của VS Code theo endpoint, không lưu trong settings hoặc log.
-4. Quan sát kiểm tra kết nối/repository, trạng thái quét và tab **GIRA — Kết quả Git**.
-5. Khi backend đổi token, chạy **GIRA: Set Session Token** để cập nhật.
+## 2. Quét
+- **GIRA: Scan** (hoặc nút Scan ở tab Setup), chọn **Local workspace** hoặc **GitHub URL** (repo public, ví dụ `https://github.com/pallets/jinja`).
+- Revision lấy từ `gira.revision` (mặc định `HEAD`); ô Revision trên dashboard theo setting này. Chỉ commit được ghim được phân tích; thay đổi chưa commit bị bỏ qua và có cảnh báo.
+- Mọi lần scan thật đều mở **dashboard** đầy đủ. Báo cáo HTML đơn giản chỉ còn cho chế độ demo (`gira.mode = stub`).
 
-Backend phải chạy cùng môi trường với extension host. Sprint này hỗ trợ thư mục local; không hỗ trợ remote/virtual workspace hoặc tự khởi động/dừng Python. Nếu chọn thư mục con hoặc repo khác, extension báo repository mismatch; mở đúng root để tiếp tục.
+## 3. Dashboard
+| Tab | Nội dung |
+|---|---|
+| Setup & Scan | Branch, SHA, cấu hình, trạng thái backend: *Defect probability v5* và *ML ranking rank_v6* |
+| Scan Progress | Tiến độ thật từ backend |
+| Analysis result | Badge (Review priority, ML ranking, Code health, Review tiers), bảng file, **Order by**, bảng hàm, xuất CSV, nút Code warnings |
+| Inspection | Source tại đúng commit đã quét, lý do xếp hạng, Code Health của file |
+| Diagnostics | Schema, lịch sử, cảnh báo của báo cáo |
+| Labels | Gắn nhãn commit sửa lỗi và xem xác suất v5 |
 
-## Cấu hình
+**Order by:**
+- *Churn (official)*: thứ tự chính thức, top 20% churn trong repo (đánh giá trên holdout v6/v7).
+- *ML rank_v6 (experimental)*: không vượt churn trên holdout v6/v7, chỉ để tham khảo, có cột yếu tố chính.
+- *Review tiers*: Tier 1 = cả churn và ML cùng đánh dấu, Tier 2 = một bên, Tier 3 = không bên nào.
+- *Hotspots*: file trong top 20% churn có Code Health dưới 8 lên trước.
 
+**Muốn bắt nhiều lỗi hơn: review 40–50% danh sách.** GIRA xếp hạng **mọi** file; nhãn "Top 20%" chỉ đánh dấu phần đầu. Đi tiếp xuống danh sách thì bắt được nhiều file lỗi hơn:
+
+| Review (theo thứ tự churn) | Bắt được khoảng | Nguồn |
+|---:|---:|---|
+| 20% (mặc định) | 50–59% | holdout v6/v7, đã kiểm định |
+| 30% | ~66% | thăm dò 97 repo |
+| 40% | ~76% | thăm dò 97 repo |
+| 50% | ~83% | thăm dò 97 repo |
+
+Cách làm:
+1. Chọn **Order by: Churn (official)**.
+2. Số file cần xem = tổng số file × 0,4 (hoặc 0,5), làm tròn lên. Ví dụ repo 53 file: 22 file (40%) hoặc 27 file (50%).
+3. Review từ hạng #1 tới hạng đó. Hoặc **GIRA: Export CSV Report**, mở bằng Excel, lọc dòng `record_type = file` có `review_rank` ≤ số file vừa tính.
+
+Mức 30–50% là kết quả **thăm dò** (leave-repo-out trên 97 repo, xem [docs/ML_DO_CHINH_XAC_HOLDOUT_V6_V7.md](../docs/ML_DO_CHINH_XAC_HOLDOUT_V6_V7.md) mục 5); chỉ mức 20% đã được kiểm định trên holdout.
+
+## 4. Code Health và hotspot
+Điểm 1–10 theo quy tắc `code-health-rules-v1`: trừ điểm cho hàm phức tạp (độ phức tạp cyclomatic McCabe ≥ 10), hàm dài, lồng sâu, nhiều tham số, file lớn, nhiều hàm phức tạp. **Đây là quy tắc, không phải xác suất lỗi.** Chi tiết: [docs/CODE_HEALTH_GUIDE_VI.md](../docs/CODE_HEALTH_GUIDE_VI.md).
+
+## 5. Code warnings
+**Code warnings (VS Code)** hoặc **GIRA: Show Code Warnings**: lỗi cú pháp (đỏ), hàm phức tạp (ngưỡng `gira.complexityWarningThreshold`, mặc định 15), code không chạy tới, test lồng nhau (vàng). Mỗi cảnh báo kèm dòng ngữ cảnh cấp file (tầng, hạng churn/ML, Code Health). Cảnh báo gắn với snapshot đã quét và tự ẩn khi nội dung file đã khác. Xem [docs/CODE_WARNINGS_GUIDE.md](../docs/CODE_WARNINGS_GUIDE.md).
+
+## 6. Nhãn và xác suất v5
+Tab Labels liệt kê commit cần xác nhận (commit có từ khóa sửa lỗi kiểu SZZ và một mẫu ngẫu nhiên). Chỉ tài khoản GitHub có quyền push/maintain/admin mới gắn nhãn được. Sau khi gắn đủ, xác suất v5 cho từng file kèm khoảng 90%. Thẻ có badge **NOT CALIBRATED IN HUMAN-LABEL PILOT A1**: hãy coi con số là ước lượng thô.
+
+## 7. CSV
+Schema `gira-report-csv-v4` (RFC 4180, UTF-8 BOM, chặn công thức Excel): dòng file, hàm, cảnh báo; có review rank, ML rank, review tier, code health, level, hotspot và policy của từng giá trị.
+
+## 8. Cấu hình chính
 | Setting | Mặc định | Tác dụng |
-| --- | --- | --- |
-| `gira.mode` | `service` | `service` gọi backend thật; `stub` demo dữ liệu Sprint 1. |
-| `gira.serviceUrl` | `http://127.0.0.1:8765` | User/machine setting, chỉ chấp nhận IPv4 loopback HTTP, không chứa token/path/query. |
-| `gira.revision` | `HEAD` | Commit/ref cần phân tích. |
-| `gira.requestTimeoutMs` | `10000` | Thời gian chờ mỗi HTTP request. |
-| `gira.scanTimeoutMs` | `120000` | Tổng thời gian chờ kết quả. |
-| `gira.stubScenario` | `success` | Chỉ cho stub: `success`, `empty`, `failure`. |
+|---|---|---|
+| `gira.backend.autoStart` | `true` | Tự khởi động backend đi kèm cho Git root đang mở |
+| `gira.pythonPath` | (trống) | Python dùng để tạo môi trường backend; trống = tự tìm |
+| `gira.serviceUrl` | `http://127.0.0.1:8765` | Địa chỉ backend (chỉ loopback); backend tự khởi động dùng cổng này |
+| `gira.revision` | `HEAD` | Commit/ref cần quét |
+| `gira.complexityWarningThreshold` | `15` | Ngưỡng cảnh báo hàm phức tạp |
+| `gira.annotations.enabled` | `true` | Chú thích trong editor |
+| `gira.requestTimeoutMs` / `gira.scanTimeoutMs` | `10000` / `120000` | Thời gian chờ |
+| `gira.mode` | `service` | `stub` = dữ liệu demo |
 
-## Hành vi và giới hạn
+## 9. Giới hạn
+- Chỉ Python; chỉ repo local hoặc GitHub public.
+- Cancel chỉ dừng chờ ở extension; tác vụ backend có thể tiếp tục tới hết thời hạn.
+- Backend tự khởi động dùng một cổng (8765): hai cửa sổ VS Code mở hai repo khác nhau cùng lúc thì cửa sổ thứ hai báo cổng đang bận.
+- Scan GitHub tải toàn bộ lịch sử (tối đa 600 giây), mỗi lần một repo. Bản tải của các backend đã dừng được tự dọn khi backend khởi động hoặc khi nhập URL mới.
+- Chú thích trong editor không áp dụng cho scan GitHub (repo không nằm trong workspace).
 
-### Dashboard UI 0.2.2
-
-- Mở **GIRA: Mở Bảng Điều Khiển**, nhập token của `backend.sprint2_api`, rồi quét. Analysis Report xếp file theo churn và hàm theo độ phức tạp thô; cả hai là số liệu quan sát, không phải xác suất lỗi. Pilot ML, nếu bật, luôn có nhãn chưa kiểm định.
-- Tab **Code & Inspection** gọi `GET /api/v1/scans/{scan_id}/source?path=...` qua extension host. BE chỉ trả blob Python đã có trong scan hoàn tất, giới hạn 256 KiB, gắn scan ID và SHA; webview không nhận token. Nút **Mở** đưa tới file hiện tại trong VS Code, có thể khác commit đã quét.
-- **Diagnostics** hiển thị schema, trạng thái history và warnings của báo cáo. Backend hiện không cung cấp tiến độ chi tiết từng bước, cache hit, test coverage, hay điểm risk ML chính thức; giao diện không tạo những số đó.
-- Backend cần chạy `python -m backend.sprint2_api --repository <Git root>` cùng mã nguồn phiên bản này. Dùng `gira.apiVersion=v1` để có function pages và source preview.
-
-- Luồng API: health → repository → submit → polling status → result. Backend xác nhận revision khi submit.
-- So sánh Git root backend với đường dẫn workspace đã chuẩn hóa trước khi gửi scan; repository_id lấy từ dịch vụ.
-- `accepted`/`running`/`completed`/`failed` hiển thị theo backend. `timed_out` được client xử lý nếu nhận được, nhưng backend hiện chưa có scheduler phát trạng thái này.
-- Tiến trình null dùng thông báo đang quét, không tạo phần trăm giả. Chỉ hiển thị số file hoặc phần trăm khi backend cung cấp.
-- Dirty working tree: báo cáo chỉ tính commit đã chọn; thay đổi chưa commit bị loại khỏi metrics.
-- Bấm Cancel là **dừng chờ kết quả**, không hủy worker backend. Tắt extension cũng dừng polling.
-- Scan thất bại/hủy giữ báo cáo trước với nhãn rõ là kết quả cũ. Quét lại được sau lỗi. Kết quả rỗng có thông báo riêng.
-- Token sai, backend tắt, repo sai, revision sai, scan bị mất hoặc phản hồi sai contract đều có thông báo; không tự chuyển sang dữ liệu giả lập.
-- Nếu backend cũ không có `/api/v1/repository`, cập nhật backend cùng phiên bản này.
-
-## Kiểm thử
-
+## 10. Kiểm thử
 ```powershell
 npm --prefix extension test
 .\.venv\Scripts\python.exe -m pytest backend/tests -q
 ```
-
-Bộ Node gồm fixture tests, HTTP server test và mock VS Code API. Bộ Python có test gọi client TypeScript đã build đến Uvicorn/Git thật (`test_extension_service.py`); test này skip nếu chưa có Node hoặc chưa build extension. Thư mục tạm của pytest phải nằm ngoài Git repo khi kiểm tra non-Git.
-
-Kiểm thử UI thủ công: mở Scan thật, kiểm tra bảng file/commit, chạy lại để reuse, thay đổi file chưa commit, thử revision sai, tắt backend, đổi token sai, chọn repo khác, kiểm tra Cancel và kết quả rỗng. Kiểm thử tự động không thay thế nghiệm thu giao diện Extension Development Host.
-
-Nhật ký từng đợt code và kết quả: `docs/GIRA_WORKLOG.md`.
-
-Tham khảo API SecretStorage/cancellation của [VS Code](https://code.visualstudio.com/api/references/vscode-api).
-
-## Quét từ URL GitHub
-
-Chạy backend Sprint 2 có session token như hướng dẫn ở trên. Trong VS Code, chạy
-GIRA: Scan, chọn GitHub URL, dán URL repo public dạng
-https://github.com/pallets/jinja và nhấn Enter.
-
-Backend tải toàn bộ lịch sử vào thư mục github cạnh SQLite của dịch vụ.
-Mỗi lượt nhập URL tạo một bản tải riêng để chốt HEAD hiện tại. Bộ quét đọc Git blobs
-và không chạy mã của repo đích. Kết quả vẫn có SHA, feature và danh sách function.
-
-Bản này hỗ trợ GitHub public qua HTTPS. Thời hạn tải là 90 giây; extension dành thêm
-100 giây cho bước nhập URL trước thời hạn quét được cấu hình. Bấm Cancel dừng chờ ở
-extension; tác vụ backend đã bắt đầu có thể tiếp tục tới thời hạn. Các bản tải được
-giữ trên máy backend để truy vết và có thể dọn khi đã dừng dịch vụ.
+GitHub Actions (`.github/workflows/ci.yml`) chạy backend pytest, kiểm tra kiểu và build dashboard, test extension và build VSIX cho mọi PR và push vào `main`/`develop`. Nghiệm thu thủ công: [docs/MANUAL_ACCEPTANCE_GUIDE_VI.md](../docs/MANUAL_ACCEPTANCE_GUIDE_VI.md).

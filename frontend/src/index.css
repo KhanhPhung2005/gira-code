@@ -18,10 +18,13 @@
   --accent-purple: #a855f7;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
+/* Keep resets below Tailwind utilities in the cascade. */
+@layer base {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
 }
 
 body {
