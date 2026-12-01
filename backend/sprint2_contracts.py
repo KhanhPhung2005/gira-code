@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.api_contracts import FunctionResult, GitOid, ReportWarning, ScanRequest
 
-EXTRACTOR_VERSION = 'git-python-s2-4'
-FEATURE_SCHEMA = 'file-python-s2-v3'
+EXTRACTOR_VERSION = 'git-python-s2-5'
+FEATURE_SCHEMA = 'file-python-s2-v4'
 FUNCTION_POLICY = 'python-ast-decisions-v1'
 HISTORY_POLICY = 'first-parent-rename50-v1'
 SCOPED_CLOCK_POLICY = 'first-parent-rename50-scoped-clock-v2'
@@ -25,7 +25,9 @@ class Model(BaseModel):
 class ExtractionConfig(Model):
     model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
     history_scope: Literal['all'] = 'all'
-    history_policy: Literal['first-parent-rename50-v1', 'first-parent-rename50-scoped-clock-v2'] = HISTORY_POLICY
+    # Online scans default to the scoped-clock policy used to build the validated v5 data,
+    # so served features match training features; v1 stays selectable for older reports.
+    history_policy: Literal['first-parent-rename50-v1', 'first-parent-rename50-scoped-clock-v2'] = SCOPED_CLOCK_POLICY
     function_policy: Literal['python-ast-decisions-v1'] = FUNCTION_POLICY
     exclusions: tuple[str, ...] = ('.git', '.venv', 'venv', 'node_modules', '__pycache__', 'vendor', 'dist', 'build')
     max_commits: int = Field(default=10000, ge=1, le=100000)
@@ -86,7 +88,6 @@ class Sprint2File(Model):
     function_analysis_status: Literal['completed', 'failed', 'skipped']
     functions: list[FunctionResult] = Field(default_factory=list)
     changes: list[ChangeEvidence] = Field(default_factory=list)
-    risk_score: None = None
 
     @model_validator(mode='after')
     def validate_features(self):
@@ -117,8 +118,8 @@ class Sprint2File(Model):
 
 class ExtractionResult(Model):
     result_schema_version: Literal['git-report-s2-v3'] = 'git-report-s2-v3'
-    feature_schema_version: Literal['file-python-s2-v3'] = FEATURE_SCHEMA
-    extractor_version: Literal['git-python-s2-4'] = EXTRACTOR_VERSION
+    feature_schema_version: Literal['file-python-s2-v4'] = FEATURE_SCHEMA
+    extractor_version: Literal['git-python-s2-5'] = EXTRACTOR_VERSION
     full_commit_hash: GitOid
     snapshot_timestamp: int
     window_start_timestamp: int

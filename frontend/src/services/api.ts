@@ -21,8 +21,6 @@ export interface FileMetric {
   churn: number;
   touching_commits: number;
   contributor_count: number;
-  risk_score: number | null;
-  risk_category?: 'High Priority' | 'Medium Priority' | 'Low Priority' | 'Unscored';
   past_bug_fixes?: number;
 }
 
@@ -98,8 +96,6 @@ export const FIGMA_MOCK_RESULT: ScanResult = {
       churn: 452,
       touching_commits: 14,
       contributor_count: 3,
-      risk_score: 0.84,
-      risk_category: "High Priority",
       past_bug_fixes: 3
     },
     {
@@ -109,8 +105,6 @@ export const FIGMA_MOCK_RESULT: ScanResult = {
       churn: 280,
       touching_commits: 9,
       contributor_count: 2,
-      risk_score: 0.79,
-      risk_category: "High Priority",
       past_bug_fixes: 2
     },
     {
@@ -120,8 +114,6 @@ export const FIGMA_MOCK_RESULT: ScanResult = {
       churn: 110,
       touching_commits: 5,
       contributor_count: 2,
-      risk_score: 0.58,
-      risk_category: "Medium Priority",
       past_bug_fixes: 0
     },
     {
@@ -131,8 +123,6 @@ export const FIGMA_MOCK_RESULT: ScanResult = {
       churn: 24,
       touching_commits: 2,
       contributor_count: 1,
-      risk_score: 0.22,
-      risk_category: "Low Priority",
       past_bug_fixes: 0
     },
     {
@@ -142,8 +132,6 @@ export const FIGMA_MOCK_RESULT: ScanResult = {
       churn: 77,
       touching_commits: 3,
       contributor_count: 1,
-      risk_score: null,
-      risk_category: "Unscored",
       past_bug_fixes: 0
     }
   ],

@@ -1,6 +1,6 @@
 {
   "history_scope": "all",
-  "history_policy": "first-parent-rename50-v1",
+  "history_policy": "first-parent-rename50-scoped-clock-v2",
   "function_policy": "python-ast-decisions-v1",
   "exclusions": [
     ".git",

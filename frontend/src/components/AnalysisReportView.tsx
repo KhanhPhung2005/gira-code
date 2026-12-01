@@ -9,8 +9,7 @@ import {
   Info, 
   CheckCircle2, 
   TrendingUp, 
-  Layers,
-  ShieldAlert
+  Layers
 } from 'lucide-react';
 import { ScanResult, FileMetric } from '../services/api';
 
@@ -23,17 +22,14 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
   result,
   onNewScan
 }) => {
-  // Sort files by descending Churn (Primary code churn risk metric for Sprint 1)
+  // Sắp xếp các file theo Churn giảm dần (Chỉ số rủi ro biến động chính của Sprint 1)
   const sortedFiles = [...result.files].sort((a, b) => b.churn - a.churn);
 
   const totalAdded = result.files.reduce((acc, f) => acc + f.added_lines, 0);
   const totalDeleted = result.files.reduce((acc, f) => acc + f.deleted_lines, 0);
   const totalChurn = result.files.reduce((acc, f) => acc + f.churn, 0);
 
-  const riskyFiles = result.files.filter(f => (f.risk_score != null && f.risk_score >= 0.5) || f.churn >= 50);
-  const riskyFunctions = (result.functions ?? []).filter(fn => fn.cyclomatic_complexity > 10 || fn.percentile >= 70);
-
-  // Export CSV report compliant with FR-11 requirements
+  // Xuất file CSV chuẩn yêu cầu FR-11 cho Sprint 1
   const handleExportCSV = () => {
     const headers = [
       "file_path", 
@@ -73,7 +69,7 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      {/* Sprint 1 Report Header */}
+      {/* Header Sprint 1 Báo cáo */}
       <div className="gira-card">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
           <div>
@@ -110,94 +106,75 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
           </div>
         </div>
 
-        {/* 4 Summary metric cards: Total Files, Total Risky Files, Total Risky Functions, Total Churn */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4">
+        {/* 3 Thẻ thống kê tổng quan của Sprint 1 */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4">
           <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium flex items-center justify-between">
-              <span>Total Files</span>
-              <FileCode className="w-4 h-4 text-sky-400" />
-            </span>
-            <span className="text-2xl font-bold text-white font-mono mt-1 block">
-              {result.files.length}
+            <span className="text-[11px] text-slate-400 font-medium block">Tổng dòng biến động (Churn)</span>
+            <span className="text-xl font-bold text-sky-400 font-mono mt-0.5 block flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-sky-400" />
+              {totalChurn.toLocaleString()} dòng
             </span>
             <span className="text-[10px] text-slate-500 font-mono mt-1 block">
-              Scanned Python files
-            </span>
-          </div>
-
-          <div className="p-3 bg-amber-950/20 rounded-lg border border-amber-800/40">
-            <span className="text-[11px] text-amber-300 font-medium flex items-center justify-between">
-              <span>Total Risky Files</span>
-              <AlertTriangle className="w-4 h-4 text-amber-400" />
-            </span>
-            <span className="text-2xl font-bold text-amber-400 font-mono mt-1 block">
-              {riskyFiles.length}
-            </span>
-            <span className="text-[10px] text-amber-300/80 font-mono mt-1 block">
-              High priority / churn signal
-            </span>
-          </div>
-
-          <div className="p-3 bg-rose-950/20 rounded-lg border border-rose-800/40">
-            <span className="text-[11px] text-rose-300 font-medium flex items-center justify-between">
-              <span>Total Risky Functions</span>
-              <ShieldAlert className="w-4 h-4 text-rose-400" />
-            </span>
-            <span className="text-2xl font-bold text-rose-400 font-mono mt-1 block">
-              {riskyFunctions.length}
-            </span>
-            <span className="text-[10px] text-rose-300/80 font-mono mt-1 block">
-              High cyclomatic complexity
+              +{totalAdded} thêm / -{totalDeleted} xóa
             </span>
           </div>
 
           <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium flex items-center justify-between">
-              <span>Total Churn Lines</span>
-              <TrendingUp className="w-4 h-4 text-emerald-400" />
-            </span>
-            <span className="text-2xl font-bold text-emerald-400 font-mono mt-1 block">
-              {totalChurn.toLocaleString()}
+            <span className="text-[11px] text-slate-400 font-medium block">Số File Python phân tích</span>
+            <span className="text-xl font-bold text-white font-mono mt-0.5 block flex items-center gap-2">
+              <FileCode className="w-4 h-4 text-emerald-400" />
+              {result.files.length} files
             </span>
             <span className="text-[10px] text-slate-500 font-mono mt-1 block">
-              +{totalAdded} added / -{totalDeleted} deleted
+              Không tính file test/unsupported
+            </span>
+          </div>
+
+          <div className="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
+            <span className="text-[11px] text-slate-400 font-medium block">Commit Hash (Pinned SHA)</span>
+            <span className="text-xs font-bold text-slate-300 font-mono mt-1 block truncate">
+              {result.full_commit_hash}
+            </span>
+            <span className="text-[10px] text-emerald-400 font-mono mt-1 block">
+              ✓ Immutable Snapshot
             </span>
           </div>
         </div>
 
-        {/* Sprint 1 Scope Note per NFR-06 */}
+        {/* Chú thích phạm vi Sprint 1 minh bạch theo NFR-06 */}
         <div className="mt-4 p-3 bg-sky-950/20 rounded-lg border border-sky-800/40 flex items-start gap-2.5 text-xs text-slate-300">
           <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <strong className="text-sky-300 font-semibold block">Sprint 1 Scope (Git History Mining Prototype):</strong>
+            <strong className="text-sky-300 font-semibold block">Phạm vi Sprint 1 (Git History Mining Prototype):</strong>
             <p className="text-[11px] text-slate-300 leading-relaxed">
-              Metrics displayed below represent 100% live Git repository indicators extracted from backend services.
+              Dữ liệu hiển thị bên dưới là các chỉ số Git thật 100% được trích xuất trực tiếp từ Backend của Dương. Theo đúng kế hoạch đồ án, 
+              <strong> Mô hình ML dự đoán rủi ro (Sprint 3)</strong> và <strong> Phân tích hàm & AST (Sprint 4)</strong> sẽ được tích hợp ở các sprint tiếp theo.
             </p>
           </div>
         </div>
 
-        {/* Dirty Working Tree Warning */}
+        {/* Cảnh báo Dirty Working Tree nếu có */}
         {result.warnings && result.warnings.length > 0 && (
           <div className="mt-3 p-3 bg-amber-950/20 rounded-lg border border-amber-600/30 flex items-start gap-2.5 text-xs text-amber-200">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-amber-300 block">Warning: {result.warnings[0].code}</span>
+              <span className="font-semibold text-amber-300 block">Cảnh báo: {result.warnings[0].code}</span>
               <p className="text-[11px] text-amber-200/90 mt-0.5">{result.warnings[0].message}</p>
             </div>
           </div>
         )}
       </div>
 
-      {/* File Ranking by Git Churn */}
+      {/* Bảng xếp hạng File theo Git Churn (Sprint 1 Baseline) */}
       <div className="gira-card">
         <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
           <div>
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-2">
               <Layers className="w-4 h-4 text-sky-400" />
-              File Ranking by Code Churn
+              Bảng xếp hạng File theo mức độ biến động (Code Churn)
             </h2>
             <span className="text-[11px] text-slate-400">
-              Foundational metric based on Nagappan &amp; Ball (ICSE 2005)
+              Chỉ số nền tảng của Sprint 1 theo nghiên cứu của Nagappan & Ball (ICSE 2005)
             </span>
           </div>
           <span className="badge badge-blue">Sprint 1 Real Data</span>
@@ -208,12 +185,12 @@ export const AnalysisReportView: React.FC<Sprint1ReportProps> = ({
             <thead>
               <tr>
                 <th className="w-10">#</th>
-                <th>File Path</th>
-                <th className="text-right">Added (+)</th>
-                <th className="text-right">Deleted (-)</th>
-                <th className="text-right">Churn</th>
-                <th className="text-center">Commits</th>
-                <th className="text-center">Authors</th>
+                <th>Đường dẫn File (Path)</th>
+                <th className="text-right">Dòng thêm (+)</th>
+                <th className="text-right">Dòng xóa (-)</th>
+                <th className="text-right">Độ biến động (Churn)</th>
+                <th className="text-center">Số Commits</th>
+                <th className="text-center">Số Tác giả</th>
               </tr>
             </thead>
             <tbody>

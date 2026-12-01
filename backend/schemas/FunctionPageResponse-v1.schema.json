@@ -329,6 +329,12 @@
       "title": "Function Page Schema Version",
       "type": "string"
     },
+    "priority_policy": {
+      "const": "function-complexity-percentile-v1",
+      "default": "function-complexity-percentile-v1",
+      "title": "Priority Policy",
+      "type": "string"
+    },
     "reason": {
       "anyOf": [
         {

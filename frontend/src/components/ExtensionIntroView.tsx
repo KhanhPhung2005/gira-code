@@ -83,7 +83,7 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
                 className="btn-primary text-xs px-5 py-2 flex items-center gap-2"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Open GIRA Inspector</span>
+                <span>Open GIRA Inspector (Vào giao diện quét)</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
 
@@ -171,7 +171,7 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
             </h3>
             <p className="text-xs text-slate-300 leading-relaxed">
               GIRA provides advisory review priorities for code review and QA testing, <strong>NOT proof that a file definitely has a bug</strong>. 
-              In fast-moving development, 80% of regressions hide in 20% of high-churn, complex modules. GIRA prioritizes human inspection where risk density is statistically highest.
+              In fast-moving development, 80% of regressions hide in 20% of high-churn, complex modules. GIRA prioritizes human inspection where churn is highest and Code Health is lowest.
             </p>
           </div>
 
@@ -204,7 +204,7 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
                   <span>2. Python Static AST Engine</span>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  High-speed parser inspecting McCabe cyclomatic complexity, cognitive branching depth, and halstead volume without running untrusted test code.
+                  High-speed parser inspecting McCabe cyclomatic complexity, nesting depth, function length and parameter count without running untrusted code.
                 </p>
                 <span className="text-[10px] font-mono text-slate-500 block">
                   libcst / ast parse • safe sandbox
@@ -215,13 +215,13 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
               <div className="gira-card p-4 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-purple-300">
                   <Terminal className="w-4 h-4 text-purple-400" />
-                  <span>3. ML Risk Prioritization</span>
+                  <span>3. Code Health &amp; Hotspots</span>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Computes calibrated file-level regression probability (0.00 to 1.00) using local model weights trained on open-source bug benchmark corpuses.
+                  Scores every Python file from 1 to 10 with published, versioned rules and marks hotspots: files in the churn top 20% with health below 8.
                 </p>
                 <span className="text-[10px] font-mono text-slate-500 block">
-                  Risk Index 0.00 (Minimal) → 1.00 (Severe)
+                  Code Health 10 (Healthy) → 1 (Alert)
                 </span>
               </div>
 
@@ -232,7 +232,7 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
                   <span>4. Native CodeLens & In-Editor Annotations</span>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Decorates your active editor with inline risk metrics right above function signatures, highlighting P0 Critical paths directly in editor gutters.
+                  Decorates your active editor with review priority and complexity right above function signatures, directly in editor gutters.
                 </p>
                 <span className="text-[10px] font-mono text-slate-500 block">
                   P0 Critical → P3 Routine triage
@@ -254,7 +254,7 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
             <div className="bg-[#0d1117] border border-slate-800 rounded-lg p-3 font-mono text-xs space-y-1.5 overflow-x-auto">
               <div className="p-2 bg-gradient-to-r from-red-950/60 to-slate-900 border-l-2 border-red-500 rounded-r text-[11px] text-red-300 flex flex-wrap items-center gap-2">
                 <span className="font-bold">GIRA: P0 CRITICAL</span>
-                <span>[ 89% Defect Risk ]</span>
+                <span>[ Code Health 3.2/10 · Hotspot ]</span>
                 <span>[ Churn: 18 Commits / 6 Authors ]</span>
                 <span className="text-amber-300">[ CC: 28 McCabe ]</span>
                 <span className="text-sky-300 underline cursor-pointer">[ AST Inspector ]</span>
@@ -281,10 +281,10 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
               Getting Started in 30 Seconds
             </h3>
             <ol className="list-decimal pl-5 space-y-1.5 text-xs text-slate-300 leading-relaxed">
-              <li>Open any local Python repository initialized with Git in VS Code.</li>
-              <li>Verify the local daemon connection status at <code className="bg-black/40 text-sky-300 px-1 py-0.5 rounded">127.0.0.1:8765</code>.</li>
-              <li>Click <strong>"Open GIRA Inspector"</strong> to enter the setup screen and click <strong>Scan repository</strong>.</li>
-              <li>Inspect defect risk rankings and export CSV reports compliant with FR-11!</li>
+              <li>Mở bất kỳ local Python repository nào đã khởi tạo Git trong VS Code.</li>
+              <li>Kiểm tra trạng thái kết nối daemon nội bộ tại <code className="bg-black/40 text-sky-300 px-1 py-0.5 rounded">127.0.0.1:8765</code>.</li>
+              <li>Bấm nút <strong>"Open GIRA Inspector"</strong> để vào màn hình cấu hình và bấm <strong>Analyze Revision</strong>.</li>
+              <li>Xem bảng xếp hạng rủi ro file và xuất báo cáo CSV theo chuẩn FR-11!</li>
             </ol>
           </div>
         </div>
@@ -318,7 +318,7 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
                 </div>
                 <div className="p-2 bg-slate-900/60 rounded border border-slate-800 flex justify-between">
                   <span className="text-slate-300 font-bold">gira.generateReport</span>
-                  <span className="text-slate-400">GIRA: Export Defect Risk Assessment (CSV / JSON)</span>
+                  <span className="text-slate-400">GIRA: Export Review Report (CSV)</span>
                 </div>
               </div>
             </div>
@@ -352,7 +352,7 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
                 </div>
                 <div className="p-2 bg-slate-900/60 rounded border border-slate-800 flex justify-between">
                   <span className="text-slate-300">gira.editor.showCodeLens (boolean)</span>
-                  <span className="text-slate-400">Default: true — Show predictive risk CodeLens</span>
+                  <span className="text-slate-400">Default: true — Show review priority CodeLens</span>
                 </div>
               </div>
             </div>
@@ -373,17 +373,17 @@ export const ExtensionIntroView: React.FC<ExtensionIntroProps> = ({
           <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
             <div className="p-3 bg-slate-900/80 rounded border border-slate-800 space-y-1">
               <strong className="text-emerald-400 font-bold block">1. 100% Local-First Execution:</strong>
-              <p>Source code is never transmitted outside your local machine or to public cloud providers. All analysis runs locally in your workspace.</p>
+              <p>Mã nguồn dự án không bao giờ gửi ra ngoài mạng internet hay các dịch vụ đám mây công cộng. Phân tích hoàn toàn cục bộ trên máy lập trình viên.</p>
             </div>
 
             <div className="p-3 bg-slate-900/80 rounded border border-slate-800 space-y-1">
               <strong className="text-sky-400 font-bold block">2. Loopback Service &amp; Session Token:</strong>
-              <p>Daemon binds exclusively to local loopback <code className="font-mono bg-black/40 px-1 py-0.5 rounded text-sky-300">127.0.0.1:8765</code>. Every request verifies an ephemeral session Bearer token.</p>
+              <p>Daemon chỉ bind cổng cục bộ <code className="font-mono bg-black/40 px-1 py-0.5 rounded text-sky-300">127.0.0.1:8765</code>. Mọi request đều kiểm tra Bearer token ngẫu nhiên theo session.</p>
             </div>
 
             <div className="p-3 bg-slate-900/80 rounded border border-slate-800 space-y-1">
               <strong className="text-purple-400 font-bold block">3. Static Read-Only Safety:</strong>
-              <p>GIRA only inspects Git history and static Python ASTs; it never executes build scripts, hooks, tests, or untrusted code in the target repository.</p>
+              <p>GIRA chỉ đọc lịch sử Git và phân tích AST tĩnh, tuyệt đối không thực thi các file build, hooks, tests hoặc script nguy hiểm trong repository.</p>
             </div>
           </div>
         </div>

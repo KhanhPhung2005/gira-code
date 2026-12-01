@@ -1,0 +1,27 @@
+FROM node:20-slim AS frontend-build
+WORKDIR /app/frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+ARG VITE_GIRA_TOKEN=gira-public-web
+ENV VITE_GIRA_TOKEN=$VITE_GIRA_TOKEN
+RUN npm run build
+
+FROM python:3.12-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+COPY requirements-web.txt ./
+RUN pip install --no-cache-dir -r requirements-web.txt
+COPY backend/ ./backend/
+COPY --from=frontend-build /app/frontend/dist ./frontend/dist
+
+RUN if [ ! -d ".git" ]; then \
+      git init -q && git config user.email "gira@web.local" && git config user.name "GIRA" && \
+      git add backend/ && git commit -q -m "Initial GIRA snapshot"; \
+    fi
+
+ENV GIRA_SESSION_TOKEN=gira-public-web
+ENV GIRA_SERVE_WEB=1
+EXPOSE 7860
+
+CMD ["sh", "-c", "python -m backend.sprint2_api --repository /app --host 0.0.0.0 --port ${PORT:-7860}"]

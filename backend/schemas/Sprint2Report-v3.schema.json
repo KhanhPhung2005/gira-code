@@ -127,7 +127,7 @@
           "type": "string"
         },
         "history_policy": {
-          "default": "first-parent-rename50-v1",
+          "default": "first-parent-rename50-scoped-clock-v2",
           "enum": [
             "first-parent-rename50-v1",
             "first-parent-rename50-scoped-clock-v2"
@@ -656,11 +656,6 @@
           },
           "title": "Changes",
           "type": "array"
-        },
-        "risk_score": {
-          "default": null,
-          "title": "Risk Score",
-          "type": "null"
         }
       },
       "required": [
@@ -681,14 +676,14 @@
       "type": "string"
     },
     "feature_schema_version": {
-      "const": "file-python-s2-v3",
-      "default": "file-python-s2-v3",
+      "const": "file-python-s2-v4",
+      "default": "file-python-s2-v4",
       "title": "Feature Schema Version",
       "type": "string"
     },
     "extractor_version": {
-      "const": "git-python-s2-4",
-      "default": "git-python-s2-4",
+      "const": "git-python-s2-5",
+      "default": "git-python-s2-5",
       "title": "Extractor Version",
       "type": "string"
     },

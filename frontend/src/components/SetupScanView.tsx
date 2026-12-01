@@ -30,8 +30,6 @@ export const SetupScanView: React.FC<SetupScanProps> = ({
   isScanning
 }) => {
   const [dirtyNotice] = useState(true);
-  const [sourceType, setSourceType] = useState<'local' | 'github'>('local');
-  const [githubUrl, setGithubUrl] = useState('https://github.com/pallets/jinja');
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -65,92 +63,48 @@ export const SetupScanView: React.FC<SetupScanProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {/* 1. Target Repository & Source */}
+        {/* 1. Local Workspace Target */}
         <div className="gira-card">
           <div className="flex items-center justify-between pb-3 border-b border-slate-800/80 mb-4">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
               <FolderGit2 className="w-4 h-4 text-sky-400" />
-              1. Target Repository & Source
+              1. Local Workspace Target
             </h2>
             <span className="badge badge-green flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3" /> Ready
+              <CheckCircle2 className="w-3 h-3" /> Git Validated
             </span>
           </div>
 
-          <div className="flex gap-1 mb-3.5 bg-slate-900/90 p-1 rounded border border-slate-800">
-            <button
-              type="button"
-              onClick={() => setSourceType('local')}
-              className={`flex-1 py-1.5 px-2 text-center text-xs font-semibold rounded transition-all ${
-                sourceType === 'local'
-                  ? 'bg-sky-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Local Workspace
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceType('github')}
-              className={`flex-1 py-1.5 px-2 text-center text-xs font-semibold rounded transition-all ${
-                sourceType === 'github'
-                  ? 'bg-sky-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              GitHub URL
-            </button>
+          <div className="space-y-3.5 text-xs">
+            <div>
+              <span className="text-slate-400 block font-medium mb-1">Repository Name</span>
+              <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800 font-mono text-slate-200">
+                fastapi-order-service (gira-code)
+              </div>
+            </div>
+
+            <div>
+              <span className="text-slate-400 block font-medium mb-1">Absolute Path</span>
+              <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800 font-mono text-slate-300 truncate text-[11px]">
+                {repoPath}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="p-2.5 bg-slate-900/50 rounded border border-slate-800/70">
+                <span className="text-slate-400 text-[11px] block flex items-center gap-1.5">
+                  <HardDrive className="w-3.5 h-3.5 text-slate-400" /> Local Storage Disk
+                </span>
+                <span className="font-mono text-slate-200 font-medium mt-1 block">NVMe (rw, local)</span>
+              </div>
+              <div className="p-2.5 bg-slate-900/50 rounded border border-slate-800/70">
+                <span className="text-slate-400 text-[11px] block flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-slate-400" /> Daemon Latency
+                </span>
+                <span className="font-mono text-emerald-400 font-medium mt-1 block">0.12 ms</span>
+              </div>
+            </div>
           </div>
-
-          {sourceType === 'local' ? (
-            <div className="space-y-3.5 text-xs">
-              <div>
-                <span className="text-slate-400 block font-medium mb-1">Repository Name</span>
-                <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800 font-mono text-slate-200">
-                  fastapi-order-service (gira-code)
-                </div>
-              </div>
-
-              <div>
-                <span className="text-slate-400 block font-medium mb-1">Absolute Path</span>
-                <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800 font-mono text-slate-300 truncate text-[11px]">
-                  {repoPath}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div className="p-2.5 bg-slate-900/50 rounded border border-slate-800/70">
-                  <span className="text-slate-400 text-[11px] block flex items-center gap-1.5">
-                    <HardDrive className="w-3.5 h-3.5 text-slate-400" /> Local Storage Disk
-                  </span>
-                  <span className="font-mono text-slate-200 font-medium mt-1 block">NVMe (rw, local)</span>
-                </div>
-                <div className="p-2.5 bg-slate-900/50 rounded border border-slate-800/70">
-                  <span className="text-slate-400 text-[11px] block flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-slate-400" /> Daemon Latency
-                  </span>
-                  <span className="font-mono text-emerald-400 font-medium mt-1 block">0.12 ms</span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3 text-xs">
-              <label htmlFor="ghUrlInput" className="text-slate-400 block font-medium">Public GitHub Repository URL</label>
-              <div className="flex items-center gap-2 border border-slate-700 bg-slate-900/90 px-3 py-2.5 rounded">
-                <FolderGit2 className="w-4 h-4 text-sky-400 shrink-0" />
-                <input
-                  id="ghUrlInput"
-                  value={githubUrl}
-                  onChange={e => setGithubUrl(e.target.value)}
-                  placeholder="https://github.com/owner/repo"
-                  className="w-full bg-transparent font-mono text-slate-100 outline-none text-xs"
-                />
-              </div>
-              <p className="text-[11px] text-slate-400 leading-4">
-                Backend will download the repository tree via GitHub API and extract churn & code warnings at selected revision.
-              </p>
-            </div>
-          )}
         </div>
 
         {/* 2. Revision & Commit Target */}

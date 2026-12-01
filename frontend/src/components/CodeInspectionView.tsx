@@ -27,10 +27,10 @@ export const CodeInspectionView: React.FC<CodeInspectionProps> = ({
   const [showEvidenceModal, setShowEvidenceModal] = useState(false);
 
   const triageFiles = [
-    { name: "payment_orchestrator.py", score: "0.84", tag: "P0", risk: "high", churn: 452 },
-    { name: "ledger_reconciliation.py", score: "0.61", tag: "P1", risk: "medium", churn: 280 },
-    { name: "gateway_client.py", score: "0.12", tag: "P2", risk: "low", churn: 110 },
-    { name: "tokens.py", score: "0.03", tag: "P3", risk: "low", churn: 24 },
+    { name: "payment_orchestrator.py", score: "3.2", tag: "P0", level: "alert", churn: 452 },
+    { name: "ledger_reconciliation.py", score: "6.5", tag: "P1", level: "warning", churn: 280 },
+    { name: "gateway_client.py", score: "8.8", tag: "P2", level: "healthy", churn: 110 },
+    { name: "tokens.py", score: "9.6", tag: "P3", level: "healthy", churn: 24 },
   ];
 
   const codeLines = [
@@ -90,7 +90,7 @@ export const CodeInspectionView: React.FC<CodeInspectionProps> = ({
               <Layers className="w-3.5 h-3.5 text-sky-400" />
               Workspace Triage
             </h3>
-            <span className="badge badge-red text-[10px]">3 At-Risk</span>
+            <span className="badge badge-red text-[10px]">2 Hotspots</span>
           </div>
 
           <div className="space-y-1.5">
@@ -110,8 +110,8 @@ export const CodeInspectionView: React.FC<CodeInspectionProps> = ({
                   <span className="block text-[10px] text-slate-500">{file.churn} LOC churn</span>
                 </div>
                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                  file.risk === 'high' ? 'bg-red-950 text-red-400 border border-red-800' :
-                  file.risk === 'medium' ? 'bg-amber-950 text-amber-400 border border-amber-800' :
+                  file.level === 'alert' ? 'bg-red-950 text-red-400 border border-red-800' :
+                  file.level === 'warning' ? 'bg-amber-950 text-amber-400 border border-amber-800' :
                   'bg-slate-800 text-slate-400'
                 }`}>
                   {file.score}
@@ -279,18 +279,18 @@ export const CodeInspectionView: React.FC<CodeInspectionProps> = ({
 
             <div className="text-xs text-slate-300 space-y-2.5 leading-relaxed">
               <p>
-                Function <code className="text-sky-300 bg-black/40 px-1 py-0.5 rounded">reconcile_transaction_state</code> ranks in the <strong>Top 2% (98th Percentile)</strong> most complex and defect-prone functions across the entire repository:
+                Hàm <code className="text-sky-300 bg-black/40 px-1 py-0.5 rounded">reconcile_transaction_state</code> nằm trong <strong>Top 2% (98th Percentile)</strong> các hàm có độ rủi ro và độ phức tạp cao nhất trong toàn bộ repository:
               </p>
               <ul className="list-disc pl-5 space-y-1 text-slate-400">
-                <li>Cyclomatic Complexity (McCabe CC) = 28 exceeds recommended threshold (&le; 10).</li>
-                <li>Function spans 97 physical LOC (lines 142 to 238) with 5 nesting levels.</li>
-                <li>Git history records 14 modification commits and 3 linked bug fixes.</li>
+                <li>Độ phức tạp Cyclomatic (McCabe CC) = 28 vượt ngưỡng an toàn (ngưỡng khuyến nghị &le; 10).</li>
+                <li>Hàm kéo dài 97 dòng code (từ dòng 142 đến dòng 238) với 5 cấp lồng nhau.</li>
+                <li>Lịch sử Git ghi nhận 14 lần commit sửa đổi file này và 3 lần bug-fix liên quan.</li>
               </ul>
             </div>
 
             <div className="flex justify-end pt-2">
               <button onClick={() => setShowEvidenceModal(false)} className="btn-primary text-xs">
-                Understood
+                Đã hiểu
               </button>
             </div>
           </div>

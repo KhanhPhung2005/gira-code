@@ -115,7 +115,9 @@ def test_evidence_contract_and_snapshots(repo, tmp_path):
     with TestClient(create_app(folder, 'test-token', tmp_path / 'evidence.db'), headers=AUTH) as client:
         page = client.get(scan(client, folder) + '/functions').json()
     assert [f['definition_index'] for f in page['items']] == [1, 2]
-    assert all(f['priority_percentile'] is None for f in page['items'])
+    # Two equally simple functions share the top rule-based percentile (not an ML score).
+    assert [f['priority_percentile'] for f in page['items']] == [1.0, 1.0]
+    assert page['priority_policy'] == 'function-complexity-percentile-v1'
     for field, value in [('name', 'mock'), ('unit', 'unknown'), ('value', True), ('source_revision', 'b'*40)]:
         bad = json.loads(json.dumps(page))
         bad['items'][0]['evidence'][0][field] = value

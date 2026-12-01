@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import tempfile
 import time
@@ -41,6 +42,10 @@ def warning(code, message, path=None):
                 next_action=actions.get(code, 'Review the recorded extraction policy and data coverage.'))
 
 
+_HISTORY_COMMANDS = frozenset({'diff-tree', 'log', 'diff', 'show'})
+_NO_INDEX = os.path.join(tempfile.gettempdir(), 'gira-no-index-never-created')
+
+
 class GitReader:
     def __init__(self, root: Path, config: ExtractionConfig):
         self.root = root.resolve()
@@ -48,13 +53,17 @@ class GitReader:
         self.deadline = time.monotonic() + config.timeout_seconds
         self.snapshot = None
 
-    def run(self, *args: str, max_bytes=32 * 1024 * 1024) -> bytes:
+    def run(self, *args: str, max_bytes=32 * 1024 * 1024, stdin: bytes | None = None) -> bytes:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise ExtractionError('SCAN_TIMEOUT', 'Extraction exceeded its time budget.')
         env = _git_env()
         env.update(GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1')
         env['GIT_GRAFT_FILE'] = os.devnull
+        if args and args[0] in _HISTORY_COMMANDS:
+            # Never let Git reuse checked-out files as blob content: a CRLF working tree (Git for
+            # Windows default autocrlf=true) would otherwise turn unchanged lines into full rewrites.
+            env['GIT_INDEX_FILE'] = _NO_INDEX
         if self.snapshot:
             env['GIT_ATTR_SOURCE'] = self.snapshot
         # The caller has explicitly bound this service to this canonical root.
@@ -71,7 +80,8 @@ class GitReader:
         # Spool output rather than loading an unbounded process pipe into memory.
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             try:
-                result = subprocess.run(command, stdout=stdout, stderr=stderr, env=env, timeout=remaining)
+                result = subprocess.run(command, stdout=stdout, stderr=stderr, env=env, timeout=remaining,
+                                        input=stdin)
             except subprocess.TimeoutExpired as exc:
                 raise ExtractionError('SCAN_TIMEOUT', 'Git exceeded the extraction time budget.') from exc
             except OSError as exc:
@@ -102,6 +112,76 @@ class GitReader:
             raise ExtractionError('REVISION_INVALID', 'Revision does not exist; empty repositories need a commit.') from exc
         self.snapshot = sha
         return sha
+
+
+def coauthor_emails(trailers: bytes) -> frozenset:
+    """Emails from Co-authored-by trailers (e.g. GitHub squash merges of several authors)."""
+    return frozenset(m.group(1).decode('utf-8', 'replace').strip().casefold()
+                     for m in re.finditer(rb'<([^<>]+)>', trailers))
+
+
+def side_commits(mainline: list[str], by_sha: dict) -> dict:
+    """For each first-parent commit, the commits that it alone brought into the mainline.
+
+    Walking the mainline oldest-first, a merge's side commits are those reachable from its
+    non-first parents that no earlier mainline commit already contained. Each commit is
+    visited once, so this is linear in the history size.
+    """
+    seen, side = set(), {}
+    for commit in reversed(mainline):
+        seen.add(commit)
+        found, stack = [], list(by_sha[commit]['parents'][1:])
+        while stack:
+            current = stack.pop()
+            if current in seen or current not in by_sha:
+                continue
+            seen.add(current)
+            found.append(current)
+            stack.extend(by_sha[current]['parents'])
+        side[commit] = found
+    return side
+
+
+def touched_paths(reader, sha: str) -> dict:
+    """Paths each non-merge commit changed relative to its parent (old and new names for renames)."""
+    raw = reader.run('log', '-z', '--format=%x01%H', '--name-status', '-M50%',
+                     '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', sha, '--')
+    paths = {}
+    for chunk in raw.split(b'\x01'):
+        if not chunk:
+            continue
+        head, _, rest = chunk.partition(b'\0')
+        tokens = rest.split(b'\0')
+        names, i = set(), 0
+        while i < len(tokens):
+            status = tokens[i].lstrip(b'\n')
+            i += 1
+            if not status:
+                continue
+            count = 2 if status[:1] in (b'R', b'C') else 1
+            names.update(tokens[i:i + count])
+            i += count
+        paths[head.decode('ascii').strip()] = names
+    return paths
+
+
+def change_authors(c: dict, change: dict, side: list, side_paths: dict, by_sha: dict) -> set:
+    """Everyone who wrote the change a first-parent commit applied to one file.
+
+    A merge commit's diff carries its side branch's work, so the people credited are the
+    authors (and co-authors) of the side commits that touched the file, under its current or
+    previous name. The merge author counts only when no side commit touched the file
+    (for example a conflict resolution made in the merge itself).
+    """
+    names = {change['path'], change['oldpath']}
+    people = set()
+    for commit in side:
+        if side_paths.get(commit, set()) & names:
+            people.add(by_sha[commit]['author_email'])
+            people |= by_sha[commit]['coauthors']
+    if not people:
+        people = {c['author_email'], *c['coauthors']}
+    return people
 
 
 def parse_changes(raw: bytes) -> list[dict]:
@@ -155,15 +235,17 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
 
     # Read all reachable metadata before filtering dates: timestamps need not be monotonic.
     raw = reader.run('log', f'--max-count={config.max_commits + 1}', '--topo-order', '-z',
-                     '--format=%H%x1f%P%x1f%ct%x1f%at%x1f%ae', sha, '--')
+                     '--format=%H%x1f%P%x1f%ct%x1f%at%x1f%ae%x1f%(trailers:key=Co-authored-by,valueonly,separator=%x1e)',
+                     sha, '--')
     commits = []
     for record in raw.split(b'\0'):
         if not record.strip(b'\n'):
             continue
-        oid, parents, committed, authored, email = record.strip(b'\n').split(b'\x1f', 4)
+        oid, parents, committed, authored, email, trailers = record.strip(b'\n').split(b'\x1f', 5)
         commits.append(dict(commit=oid.decode('ascii'), parents=parents.decode('ascii').split(),
                             committed_at=int(committed), authored_at=int(authored),
-                            author_email=email.decode('utf-8', 'replace').casefold()))
+                            author_email=email.decode('utf-8', 'replace').casefold(),
+                            coauthors=coauthor_emails(trailers)))
     if len(commits) > config.max_commits:
         raise ExtractionError('HISTORY_LIMIT', 'Reachable history exceeds max_commits; increase the recorded limit or use a smaller repository.')
     by_sha = {c['commit']: c for c in commits}
@@ -216,6 +298,8 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
     if len(files) > config.max_files:
         raise ExtractionError('FILE_LIMIT', 'Python file count exceeds max_files.')
 
+    side = side_commits(mainline, by_sha)
+    side_paths = touched_paths(reader, sha) if any(side.values()) else {}
     aliases = {path.encode('utf-8'): path for path in files}
     for commit_sha in mainline:
         c = by_sha[commit_sha]
@@ -238,7 +322,7 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
             if change['status'].startswith('T'):
                 item['history_reason'] = 'HISTORY_TYPE_CHANGE'
             item['touching_commits'] += 1
-            item['authors'].add(c['author_email'])
+            item['authors'] |= change_authors(c, change, side.get(commit_sha, ()), side_paths, by_sha)
             if change['added'] is None or change['deleted'] is None:
                 item['history_reason'] = 'BINARY_DIFF'
             else:
@@ -330,7 +414,7 @@ def extract(repository: Path, revision='HEAD', config: ExtractionConfig | None =
                             function_analysis_status=static['status'], functions=static['functions'], changes=item['changes']))
     return ExtractionResult(full_commit_hash=sha, snapshot_timestamp=snapshot_time, window_start_timestamp=lower,
                             configuration=config, configuration_hash=canonical_hash(config.model_dump(mode='json')),
-                            runtime=runtime, history_complete=complete, commits=sorted(commits, key=lambda c: c['commit']),
+                            runtime=runtime, history_complete=complete, commits=sorted(({k: v for k, v in c.items() if k != 'coauthors'} for c in commits), key=lambda c: c['commit']),
                             files=results, warnings=warnings)
 
 

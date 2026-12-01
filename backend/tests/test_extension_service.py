@@ -91,10 +91,10 @@ def test_typescript_client_real_backend(repo):
         assert first['files'][0]['path'] == 'actual.py'
         assert first['files'][0]['added_lines'] == 1
         assert first['files'][0]['churn'] == 1
-        assert first['files'][0]['risk_score'] is None
+        assert 'risk_score' not in first['files'][0]
         second = successful()
         assert second['result']['scan_id'] == first['scan_id']
-        assert any('kết quả đã có' in message for message in second['events'])
+        assert any('existing result' in message for message in second['events'])  # the UI is English-only
         (folder / 'actual.py').write_text('changed = True\n')
         dirty = successful()['result']
         assert dirty['scan_id'] != first['scan_id']

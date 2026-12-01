@@ -44,6 +44,12 @@ def create_app(repository: Path, token: str, runner=scan, repository_id=DEFAULT_
 
     @app.middleware("http")
     async def authorize(request: Request, call_next):
+        if os.environ.get("GIRA_SERVE_WEB") == "1" and not (
+            request.url.path.startswith("/api/")
+            or request.url.path.startswith("/local/")
+            or request.url.path.startswith("/github/")
+        ):
+            return await call_next(request)
         authorization = request.headers.get("authorization", "")
         if not authorization.isascii() or not secrets.compare_digest(authorization, f"Bearer {token}"):
             return error("TOKEN_INVALID", "A valid session bearer token is required.", 401)

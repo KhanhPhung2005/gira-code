@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: gira-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile.web
+    plan: free
+    envVars:
+      - key: GIRA_SESSION_TOKEN
+        value: gira-public-web
+      - key: GIRA_SERVE_WEB
+        value: "1"

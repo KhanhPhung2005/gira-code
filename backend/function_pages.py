@@ -8,10 +8,13 @@ from typing import Literal
 from pydantic import Field, StrictInt, create_model, model_validator
 from backend.sprint2_contracts import Model, Sprint2File, Sprint2Report
 from backend.api_contracts import FunctionPage
+from backend.function_priority import PRIORITY_POLICY, with_priority
 
 
 class FunctionPageResponse(FunctionPage):
     function_page_schema_version: Literal['function-page-v1'] = 'function-page-v1'
+    # Rule-based (not ML) function priority; see backend/function_priority.py.
+    priority_policy: Literal['function-complexity-percentile-v1'] = PRIORITY_POLICY
     reason: str | None = None
     failed_files: StrictInt = Field(ge=0)
 
@@ -89,7 +92,8 @@ def public_result(report):
 
 
 def function_page(report, limit, cursor, secret):
-    items = sorted((fn for f in report['files'] for fn in f['functions']),
+    # Percentiles are computed over the whole scan, so every page agrees.
+    items = sorted(with_priority([fn for f in report['files'] for fn in f['functions']]),
                    key=lambda fn: (fn['file_path'], fn['start_line'], fn['qualified_name'], fn['definition_index']))
     # Bind pagination to immutable report content as well as scan ID/revision.
     digest = hashlib.sha256(json.dumps(report, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

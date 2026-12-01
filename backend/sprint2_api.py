@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import io
 import os
 from pathlib import Path
+import secrets
 import tokenize
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
@@ -29,9 +30,28 @@ def default_database(repository):
     return base / 'GIRA' / 'sprint2' / f'{repository_identity(repository)}.sqlite3'
 
 
+def persistent_session_token(repository):
+    """Reuse one local token across backend restarts for this repository."""
+    explicit = os.environ.get('GIRA_SESSION_TOKEN')
+    if explicit is not None:
+        return explicit
+    path = default_database(repository).with_suffix('.token')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, 'w', encoding='ascii') as stream:
+            token = secrets.token_urlsafe(32)
+            stream.write(token)
+    except FileExistsError:
+        token = path.read_text(encoding='ascii').strip()
+    if not token or not token.isascii() or any(ord(char) < 33 or ord(char) > 126 for char in token):
+        raise ValueError(f'Invalid GIRA session token file: {path}')
+    return token
+
+
 def create_app(repository: Path, token: str, database: Path | None = None,
                config: ExtractionConfig | None = None, pilot_model: Path | None = None,
-               *, github: bool = True):
+               *, github: bool = True, label_checker=None, probability_mode: str = 'on'):
     repository = Path(repository).resolve()
     config = config or ExtractionConfig()
     repository_id = repository_identity(repository)
@@ -81,12 +101,17 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                               'workspace_differs': any(w['code'] == 'WORKSPACE_REVISION_DIFFERS' for w in warnings)})
         return sha, warnings, key
 
+    # Set once the scoring routes have loaded (or failed to load) the frozen rank_v6 model.
+    ml_ranking_state = {'value': 'unavailable'}
+
     @app.get('/api/v1/health')
     @app.get('/api/v2/health')
     def health(request: Request):
         return dict(status='ready', api_version=request.url.path.split('/api/')[1].split('/')[0],
                     engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA,
-                    pilot_model_enabled=pilot_scorer is not None)
+                    pilot_model_enabled=pilot_scorer is not None,
+                    # What the dashboard really runs: v5 probability and the pinned rank_v6 ML ranking.
+                    defect_probability=probability_mode, ml_ranking=ml_ranking_state['value'])
 
     @app.get('/api/v1/repository')
     @app.get('/api/v2/repository')
@@ -128,7 +153,9 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     @app.post('/api/v1/scans')
     @app.post('/api/v2/scans')
     def submit(body: Sprint2Request, background: BackgroundTasks, request: Request):
-        prefix = '/api/' + request.url.path.split('/api/')[1].split('/')[0]
+        # Mounted GitHub sessions run under /github/<session>; returned URLs must keep that prefix,
+        # otherwise a client that follows status_url polls the bound local repository instead.
+        prefix = request.scope.get('root_path', '') + '/api/' + request.url.path.split('/api/')[1].split('/')[0]
         if body.repository_id != repository_id:
             return fail('REPOSITORY_MISMATCH', 'This service only scans its bound repository.')
         try:
@@ -234,6 +261,61 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                     full_commit_hash=payload['full_commit_hash'], path=path,
                     complexity_threshold=complexity_threshold, items=items)
 
+    health_cache = {}  # scan_id -> payload; a completed scan is immutable, so its health never changes
+
+    @app.get('/api/v1/scans/{scan_id}/code-health')
+    def code_health_route(scan_id: str):
+        """Rule-based Code Health (1-10) and hotspots for every file of a completed scan; not a probability."""
+        from backend.code_health import code_health
+        from backend.review_priority import ReviewPriorityError, review_priority
+        row = store.get(scan_id, repository_id)
+        if row is None:
+            return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
+        if row['status']['status'] != 'completed':
+            return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
+        report = row['result']
+        if report['extractor_version'] != EXTRACTOR_VERSION:
+            return fail('RESCAN_REQUIRED', 'Run a new scan to compute code health with the current contract.', 409)
+        if scan_id in health_cache:
+            return health_cache[scan_id]
+        sources = {file['path']: None for file in report['files']}
+        wanted = [f for f in report['files'] if f.get('function_analysis_status') != 'skipped' and f.get('blob_id')]
+        blobs = {}
+        try:  # one `git cat-file --batch` for every pinned blob instead of two Git processes per file
+            out = GitReader(repository, config).run(
+                'cat-file', '--batch', stdin=''.join(f"{f['blob_id']}\n" for f in wanted).encode('ascii'),
+                max_bytes=256 * 1024 * 1024)
+            pos = 0
+            while pos < len(out):
+                end = out.index(b'\n', pos)
+                header = out[pos:end].split()
+                pos = end + 1
+                if len(header) == 3 and header[1] == b'blob':
+                    size = int(header[2])
+                    blobs[header[0].decode('ascii')] = out[pos:pos + size]
+                    pos += size + 1
+        except (ExtractionError, ValueError):
+            blobs = {}
+        for file in wanted:
+            raw = blobs.get(file['blob_id'])
+            if raw is None or len(raw) > config.max_blob_bytes:
+                continue
+            try:
+                encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+                sources[file['path']] = raw.decode(encoding)
+            except (UnicodeError, SyntaxError, ValueError, LookupError):
+                continue
+        try:
+            churn_top = {item['path']: item['priority'] == 'top' for item in review_priority(report)['files']}
+        except ReviewPriorityError:
+            churn_top = None  # e.g. shallow history: health still works, hotspots are not claimed
+        payload = dict(scan_id=scan_id, full_commit_hash=report['full_commit_hash'],
+                       feature_schema_version=FEATURE_SCHEMA, **code_health(report, sources, churn_top))
+        if len(health_cache) >= 8:
+            health_cache.pop(next(iter(health_cache)))
+        health_cache[scan_id] = payload
+        return payload
+
     if pilot_scorer is not None:
         @app.get('/api/v1/scans/{scan_id}/pilot-scores')
         def pilot_scores(scan_id: str):
@@ -258,9 +340,20 @@ def create_app(repository: Path, token: str, database: Path | None = None,
 
     if github:
         from backend.github_import import install_github_routes
-        install_github_routes(app, token, database.parent / "github", config, create_app, pilot_model)
+        from functools import partial
+        factory = partial(create_app, probability_mode=probability_mode)
+        install_github_routes(app, token, database.parent / "github", config, factory, pilot_model)
+        from backend.local_selector import install_local_selector_routes
+        install_local_selector_routes(app, token, config, factory, pilot_model)
     from backend.scoring_routes import register_scoring_routes
-    register_scoring_routes(app, store, repository_id, pilot_scorer)
+    ml_ranking_state['value'] = 'experimental' if register_scoring_routes(app, store, repository_id, pilot_scorer) else 'unavailable'
+    from backend.label_routes import register_label_routes
+    register_label_routes(app, store, repository, repository_id, config, label_checker, probability_mode)
+    if github and os.environ.get('GIRA_SERVE_WEB') == '1':
+        dist_dir = Path(__file__).resolve().parent.parent / 'frontend' / 'dist'
+        if dist_dir.is_dir():
+            from fastapi.staticfiles import StaticFiles
+            app.mount('/', StaticFiles(directory=str(dist_dir), html=True), name='web-ui')
     return app
 
 
@@ -270,14 +363,17 @@ def main():
     parser.add_argument('--repository', type=Path, required=True)
     parser.add_argument('--database', type=Path)
     parser.add_argument('--config', type=Path)
+    parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--pilot-model', type=Path,
                         help='Explicit path to a trusted local pilot .joblib artifact')
+    parser.add_argument('--defect-probability', choices=('off', 'on'), default='on',
+                        help='v5 defect probability from user-confirmed bug-fix labels (passed holdout v5); off hides it')
     args = parser.parse_args()
     config = ExtractionConfig.model_validate_json(args.config.read_text(encoding='utf-8')) if args.config else ExtractionConfig()
-    app = create_app(args.repository, os.environ.get('GIRA_SESSION_TOKEN', ''), args.database,
-                     config, args.pilot_model)
-    uvicorn.run(app, host='127.0.0.1', port=args.port)
+    app = create_app(args.repository, persistent_session_token(args.repository), args.database,
+                     config, args.pilot_model, probability_mode=args.defect_probability)
+    uvicorn.run(app, host=args.host, port=args.port)
 
 
 if __name__ == '__main__':
