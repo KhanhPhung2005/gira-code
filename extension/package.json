@@ -1,8 +1,8 @@
 {
-  "name": "gira",
+  "name": "gira-git-analysis",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/KhanhPhung2005/gira-code.git", "directory": "extension" },

@@ -47,12 +47,24 @@ test('python candidates: explicit path wins; Windows tries py -3 first', () => {
   assert.equal(L.pythonCandidates(undefined, 'linux')[0].command, 'python3');
 });
 
-test('version check needs Python 3.10 or newer', () => {
-  assert.equal(L.versionOk('3.10.0'), true);
+test('version check needs Python 3.12 or newer (the pinned packages need it)', () => {
+  assert.equal(L.versionOk('3.12.0'), true);
   assert.equal(L.versionOk('3.15.2'), true);
+  assert.equal(L.versionOk('3.11.9'), false);
+  assert.equal(L.versionOk('3.10.0'), false);
   assert.equal(L.versionOk('3.9.18'), false);
   assert.equal(L.versionOk('2.7.18'), false);
   assert.equal(L.versionOk('garbage'), false);
+});
+
+test('shipped backend requirements pin exact versions, so users get the tested packages', () => {
+  const lines = fs.readFileSync(path.join(__dirname, '..', 'backend-requirements.txt'), 'utf8')
+    .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+  assert.ok(lines.length >= 4);
+  for (const line of lines) { assert.match(line, /^[A-Za-z0-9_.-]+==[0-9][^\s;]*(\s*;.*)?$/, line); }
+  for (const name of ['fastapi', 'pydantic', 'uvicorn', 'numpy']) {
+    assert.ok(lines.some(line => line.startsWith(`${name}==`)), name);
+  }
 });
 
 test('findPython skips missing and too-old interpreters and names them in the error', async () => {

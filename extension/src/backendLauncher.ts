@@ -7,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-export const MIN_PYTHON: readonly [number, number] = [3, 10];
+export const MIN_PYTHON: readonly [number, number] = [3, 12]; // pinned backend-requirements.txt needs 3.12 (numpy 2.5)
 
 export type LauncherCode = 'PYTHON_NOT_FOUND' | 'VENV_FAILED' | 'PIP_FAILED' | 'PORT_IN_USE' | 'TOKEN_MISMATCH'
   | 'BACKEND_EXITED' | 'BACKEND_TIMEOUT' | 'BUNDLE_MISSING';

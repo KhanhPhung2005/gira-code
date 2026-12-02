@@ -31,9 +31,8 @@ def main():
     npx = shutil.which('npx.cmd') or shutil.which('npx')
     if not npx:
         raise RuntimeError('Node.js/npx is required to package the extension.')
+    # The repository is public: vsce takes the repository/bugs links from package.json.
     subprocess.run([npx, '--yes', VSCE, 'package', '--no-dependencies',
-        '--baseContentUrl', 'https://github.com/KhanhPhung2005/gira-code/blob/develop/extension',
-        '--baseImagesUrl', 'https://raw.githubusercontent.com/KhanhPhung2005/gira-code/develop/extension',
         '--out', str(output)], cwd=EXTENSION, check=True)
     with zipfile.ZipFile(output) as bundle:
         if bundle.testzip() is not None:

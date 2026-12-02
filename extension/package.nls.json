@@ -15,6 +15,6 @@
   "config.scanTimeoutMs": "Total time to wait for a scan (ms); does not cancel the backend worker.",
   "config.stubScenario": "Sprint 1 demo response. Scan uses local sample data only.",
   "command.restartBackend": "Restart Backend",
-  "config.backendAutoStart": "Start the bundled local backend automatically for the open Git root (needs Python 3.10+; the first start creates a private environment and downloads packages). Turn off to run the backend yourself.",
+  "config.backendAutoStart": "Start the bundled local backend automatically for the open Git root (needs Python 3.12+; the first start creates a private environment and downloads packages). Turn off to run the backend yourself.",
   "config.pythonPath": "Python used to create the backend environment. Empty = auto-detect (py -3 / python3 / python)."
 }
