@@ -224,8 +224,11 @@ export class BackendManager {
     this.stderr = [];
     const spawner = this.options.spawner ?? nodeSpawn;
     const child = spawner(exe, ['-m', 'backend.sprint2_api', '--repository', repository, '--port', port], {
-      cwd: this.options.backendRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GIRA_SESSION_TOKEN: token, PYTHONPATH: this.options.backendRoot, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' },
+      // Run outside the extension folder: on Windows a process's working directory cannot be renamed, so a backend started
+      // in the extension folder blocks installing a new version (EPERM). Bytecode caches also go to the storage folder.
+      cwd: this.options.storageDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GIRA_SESSION_TOKEN: token, PYTHONPATH: this.options.backendRoot, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8',
+        PYTHONPYCACHEPREFIX: join(this.options.storageDir, 'pycache') },
     });
     this.child = child;
     this.repository = repository;

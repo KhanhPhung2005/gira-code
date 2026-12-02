@@ -112,7 +112,10 @@ test('first start creates the venv, installs packages, stores a new token and pa
   assert.equal(spawned.length, 1);
   assert.deepEqual(spawned[0].args, ['-m', 'backend.sprint2_api', '--repository', REPO, '--port', '8765']);
   assert.equal(spawned[0].options.env.GIRA_SESSION_TOKEN, token);
-  assert.equal(spawned[0].options.cwd, bundle);
+  // Never inside the extension folder: Windows cannot rename a process's working directory during an update.
+  assert.equal(spawned[0].options.cwd, storage);
+  assert.equal(spawned[0].options.env.PYTHONPATH, bundle);
+  assert.ok(spawned[0].options.env.PYTHONPYCACHEPREFIX.startsWith(storage));
   // Second call: our backend is alive and serves the same repo, nothing new is spawned.
   assert.equal(await manager.ensure(ENDPOINT, REPO), 'running');
   assert.equal(spawned.length, 1);
