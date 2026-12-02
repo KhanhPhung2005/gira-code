@@ -21,7 +21,7 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
         this.post({ command: 'workspace', path: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '' });
         if (this.lastState) { this.post(this.lastState); }
       }
-      if (message?.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'labels'].includes(message.tab)) {
+      if (message?.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'labels', 'security'].includes(message.tab)) {
         void vscode.commands.executeCommand('gira.showReport').then(() => {
           vscode.commands.executeCommand('gira.navigate', message.tab);
         });
@@ -51,6 +51,7 @@ export class GiraSidebarProvider implements vscode.WebviewViewProvider {
       <button data-tab="inspection"><span>4. Code &amp; Inspection</span><small id="inspection-state">—</small></button>
       <button data-tab="diagnostics"><span>5. Diagnostics &amp; Warnings</span><small id="diagnostics-state">—</small></button>
       <button data-tab="labels"><span>${'6. Confirm bug fixes'}</span><small>LABEL</small></button>
+      <button data-tab="security"><span>${'7. Security warnings'}</span><small>BANDIT</small></button>
       <footer><div><span>ENGINE</span><span>Git + Python AST</span></div><div><span>ML</span><span id="ml-state">${L.off}</span></div></footer>
       <script nonce="${nonce}">const vscode=acquireVsCodeApi();const L=${JSON.stringify(L).replace(/</g, '\\u003c')};
       document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(item=>item.classList.remove('active'));button.classList.add('active');vscode.postMessage({command:'navigate',tab:button.dataset.tab})});

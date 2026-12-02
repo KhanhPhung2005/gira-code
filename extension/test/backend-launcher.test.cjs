@@ -47,12 +47,24 @@ test('python candidates: explicit path wins; Windows tries py -3 first', () => {
   assert.equal(L.pythonCandidates(undefined, 'linux')[0].command, 'python3');
 });
 
-test('version check needs Python 3.10 or newer', () => {
-  assert.equal(L.versionOk('3.10.0'), true);
+test('version check needs Python 3.12 or newer (the pinned packages need it)', () => {
+  assert.equal(L.versionOk('3.12.0'), true);
   assert.equal(L.versionOk('3.15.2'), true);
+  assert.equal(L.versionOk('3.11.9'), false);
+  assert.equal(L.versionOk('3.10.0'), false);
   assert.equal(L.versionOk('3.9.18'), false);
   assert.equal(L.versionOk('2.7.18'), false);
   assert.equal(L.versionOk('garbage'), false);
+});
+
+test('shipped backend requirements pin exact versions, so users get the tested packages', () => {
+  const lines = fs.readFileSync(path.join(__dirname, '..', 'backend-requirements.txt'), 'utf8')
+    .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+  assert.ok(lines.length >= 4);
+  for (const line of lines) { assert.match(line, /^[A-Za-z0-9_.-]+==[0-9][^\s;]*(\s*;.*)?$/, line); }
+  for (const name of ['fastapi', 'pydantic', 'uvicorn', 'numpy']) {
+    assert.ok(lines.some(line => line.startsWith(`${name}==`)), name);
+  }
 });
 
 test('findPython skips missing and too-old interpreters and names them in the error', async () => {
@@ -100,7 +112,10 @@ test('first start creates the venv, installs packages, stores a new token and pa
   assert.equal(spawned.length, 1);
   assert.deepEqual(spawned[0].args, ['-m', 'backend.sprint2_api', '--repository', REPO, '--port', '8765']);
   assert.equal(spawned[0].options.env.GIRA_SESSION_TOKEN, token);
-  assert.equal(spawned[0].options.cwd, bundle);
+  // Never inside the extension folder: Windows cannot rename a process's working directory during an update.
+  assert.equal(spawned[0].options.cwd, storage);
+  assert.equal(spawned[0].options.env.PYTHONPATH, bundle);
+  assert.ok(spawned[0].options.env.PYTHONPYCACHEPREFIX.startsWith(storage));
   // Second call: our backend is alive and serves the same repo, nothing new is spawned.
   assert.equal(await manager.ensure(ENDPOINT, REPO), 'running');
   assert.equal(spawned.length, 1);

@@ -1,5 +1,27 @@
 # Runtime packages for the backend that the extension starts itself (installed into a private venv).
-fastapi>=0.115,<1
-pydantic>=2.10,<3
-uvicorn>=0.30,<1
-numpy>=1.26,<3
+# Exact versions, the same as requirements.lock.txt that CI tests, so every user gets the tested set.
+# These versions need Python 3.12 or newer (numpy 2.5.4), which is the launcher's minimum.
+fastapi==0.143.2
+starlette==1.8.0
+pydantic==2.14.1
+pydantic_core==2.50.1
+annotated-types==0.8.0
+annotated-doc==0.0.5
+typing_extensions==4.16.0
+typing-inspection==0.4.4
+opentelemetry-api==1.45.1
+anyio==4.15.1
+idna==3.20
+uvicorn==0.54.0
+click==8.5.0
+h11==0.16.0
+colorama==0.4.6; platform_system == "Windows"
+numpy==2.5.4
+# Security warnings (Bandit static analysis) and its dependencies.
+bandit==1.9.4
+PyYAML==6.0.4
+stevedore==5.10.0
+rich==15.0.0
+markdown-it-py==4.3.0
+mdurl==0.1.2
+Pygments==2.21.0

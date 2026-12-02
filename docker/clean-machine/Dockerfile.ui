@@ -1,0 +1,29 @@
+# Clean-machine UI test: VS Code (code-server, in the browser) with only Python 3.12 and Git, plus the GIRA VSIX.
+# Open http://127.0.0.1:8080 after `python docker/clean-machine/run_ui.py`. The extension starts its own backend
+# inside the container exactly as on a user's first start (private venv, pinned packages, random token).
+FROM python:3.12-slim
+
+ARG CODE_SERVER_VERSION=4.146.0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git curl ca-certificates \
+ && curl -fsSL -o /tmp/code-server.deb \
+      "https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server_${CODE_SERVER_VERSION}_amd64.deb" \
+ && apt-get install -y /tmp/code-server.deb \
+ && rm -f /tmp/code-server.deb && rm -rf /var/lib/apt/lists/*
+
+RUN useradd --create-home tester
+USER tester
+WORKDIR /home/tester
+COPY --chown=tester:tester gira.vsix /home/tester/gira.vsix
+RUN code-server --install-extension /home/tester/gira.vsix
+# code-server shows no "Do you trust the authors?" dialog and GIRA runs only in trusted workspaces, so trust is
+# switched off in this throwaway test image (on VS Code desktop the user clicks Trust instead).
+RUN mkdir -p /home/tester/.local/share/code-server/User \
+ && printf '{\n  "security.workspace.trust.enabled": false,\n  "workbench.startupEditor": "none"\n}\n' \
+      > /home/tester/.local/share/code-server/User/settings.json
+ARG TEST_REPO=https://github.com/pallets/jinja
+RUN git clone --quiet "${TEST_REPO}" /home/tester/repo
+
+EXPOSE 8080
+# No password: the container port is published on 127.0.0.1 only (see run_ui.py).
+CMD ["code-server", "--bind-addr", "0.0.0.0:8080", "--auth", "none", "--disable-telemetry", "/home/tester/repo"]

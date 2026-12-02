@@ -6,15 +6,18 @@
   "command.setSessionToken": "Set Session Token",
   "command.exportCsv": "Export CSV Report",
   "command.toggleAnnotations": "Toggle Editor Annotations",
-  "config.apiVersion": "v1: Sprint 2, separate paginated function endpoint. v2: compatible with the old embedded report.",
-  "config.mode": "service: real Git scan; stub: Sprint 1 demo.",
+  "config.apiVersion": "Backend API version. v1 (recommended): functions are loaded page by page. v2: older format with functions embedded in the report.",
+  "config.mode": "service: scan the real Git repository. stub: show built-in sample data for a demo (no scan).",
   "config.serviceUrl": "Loopback address of the local backend; never include the token. The auto-started backend uses this port.",
   "config.annotations": "Show file ranking and function complexity in the editor (only when the file matches the scanned commit).",
   "config.revision": "Git revision to analyze.",
   "config.requestTimeoutMs": "Timeout for each HTTP request (ms).",
   "config.scanTimeoutMs": "Total time to wait for a scan (ms); does not cancel the backend worker.",
-  "config.stubScenario": "Sprint 1 demo response. Scan uses local sample data only.",
+  "config.stubScenario": "Sample response used in stub mode. Uses built-in sample data only.",
   "command.restartBackend": "Restart Backend",
-  "config.backendAutoStart": "Start the bundled local backend automatically for the open Git root (needs Python 3.10+; the first start creates a private environment and downloads packages). Turn off to run the backend yourself.",
-  "config.pythonPath": "Python used to create the backend environment. Empty = auto-detect (py -3 / python3 / python)."
+  "config.backendAutoStart": "Start the bundled local backend automatically for the open Git root (needs Python 3.12+; the first start creates a private environment and downloads packages). Turn off to run the backend yourself.",
+  "config.pythonPath": "Python used to create the backend environment. Empty = auto-detect (py -3 / python3 / python).",
+  "config.securityEnabled": "After a scan, check every file of the commit for leaked secrets (API keys, private keys, passwords) and check the Python files for common security problems with Bandit. The code is never run and secret values are never shown. Results are possible problems to review, not confirmed vulnerabilities.",
+  "config.securityMinSeverity": "Lowest Bandit severity shown in the editor and the Problems panel.",
+  "config.securityTests": "Also show security warnings and secrets found in test files (tests/, test_*.py, conftest.py)."
 }

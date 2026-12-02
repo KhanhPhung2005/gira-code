@@ -33,7 +33,7 @@ export function renderReport(result: ScanResult, workspaceName: string, stub = t
     .table{overflow:auto}code{overflow-wrap:anywhere}</style></head><body>
     <h1>${title}</h1>
     ${stale ? `<p class="notice">${escape(stale)}</p>` : ''}
-    <p class="notice">${stub ? 'DEMO / STUB — Sprint 1 sample data, not an analysis of this workspace.' : 'Real Git data at the selected commit; uncommitted changes are not included.'}
+    <p class="notice">${stub ? 'DEMO / STUB — built-in sample data, not an analysis of this workspace.' : 'Real Git data at the selected commit; uncommitted changes are not included.'}
     ${sprint2 ? 'Includes static analysis of Python functions. Complexity is a structural metric, not a defect probability.' : 'No function-level analysis yet.'}</p>
     <p>${'Selected workspace'}: <strong>${escape(workspaceName)}</strong></p>
     <p>${stub ? 'Sample revision' : 'Revision'}: ${escape(result.revision)} · ${stub ? 'Sample commit' : 'Commit'}: <code>${escape(result.full_commit_hash)}</code></p>
