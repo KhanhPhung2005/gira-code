@@ -17,3 +17,11 @@ click==8.5.0
 h11==0.16.0
 colorama==0.4.6; platform_system == "Windows"
 numpy==2.5.4
+# Security warnings (Bandit static analysis) and its dependencies.
+bandit==1.9.4
+PyYAML==6.0.4
+stevedore==5.10.0
+rich==15.0.0
+markdown-it-py==4.3.0
+mdurl==0.1.2
+Pygments==2.21.0

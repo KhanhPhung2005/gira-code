@@ -2,10 +2,13 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { ScanResult } from './stub';
 import { byReviewTier, fileContextText, tierText, type FileContext } from './fileContext';
+import { type SecretItem, type SecurityItem, type SecurityLevel } from './client';
+import { secretText, securityText, visibleSecrets, visibleSecurity } from './security';
 
 type Finding = { rule_id: string; severity: 'error' | 'warning'; start_line: number; end_line: number; message: string };
 type Bundle = { path: string; content: string; items: Finding[] };
 type Access = { endpoint: string; token: string; root?: vscode.Uri };
+
 
 export function sameSnapshotText(a: string, b: string): boolean {
   return a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
@@ -21,11 +24,18 @@ export class CodeWarnings implements vscode.Disposable {
   private snapshots = new Map<string, { path: string; content: string }>();
   // File-level ranking context of the current scan (review tier, churn rank, experimental ML rank).
   private contexts = new Map<string, FileContext>();
+  // Bandit security warnings of the current scan, by file (advisory).
+  private security = new Map<string, SecurityItem[]>();
   private diagnostics = vscode.languages.createDiagnosticCollection('gira');
+  // Leaked secrets can be in any file (.env, YAML...), so they point at workspace files, not at the Python snapshot.
+  private secrets: SecretItem[] = [];
+  private secretDiagnostics = vscode.languages.createDiagnosticCollection('gira-secrets');
   private warning = vscode.window.createTextEditorDecorationType({ isWholeLine: true,
     backgroundColor: 'rgba(255, 191, 0, 0.14)', overviewRulerColor: '#d29922' });
   private error = vscode.window.createTextEditorDecorationType({ isWholeLine: true,
     backgroundColor: 'rgba(248, 81, 73, 0.18)', overviewRulerColor: '#f85149' });
+  private secure = vscode.window.createTextEditorDecorationType({ isWholeLine: true,
+    backgroundColor: 'rgba(163, 113, 247, 0.16)', overviewRulerColor: '#a371f7' });
   private disposables: vscode.Disposable[] = [];
 
   constructor() {
@@ -55,6 +65,10 @@ export class CodeWarnings implements vscode.Disposable {
       }
     }));
     this.disposables.push(vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('gira.security')) {
+        this.showSecrets();
+        for (const e of vscode.window.visibleTextEditors) { void this.refresh(e); }
+      }
       if (event.affectsConfiguration('gira.complexityWarningThreshold')) {
         this.generation++; this.cache.clear(); this.diagnostics.clear();
         for (const e of vscode.window.visibleTextEditors) { this.clear(e); void this.refresh(e); }
@@ -63,7 +77,8 @@ export class CodeWarnings implements vscode.Disposable {
   }
 
   setReport(report: ScanResult | undefined, access?: Access): void {
-    this.generation++; this.report = report; this.access = access; this.contexts = new Map();
+    this.generation++; this.report = report; this.access = access; this.contexts = new Map(); this.security = new Map();
+    this.secrets = []; this.secretDiagnostics.clear();
     this.cache.clear(); this.stale.clear(); this.snapshots.clear(); this.diagnostics.clear();
     for (const e of vscode.window.visibleTextEditors) { this.clear(e); void this.refresh(e); }
   }
@@ -75,8 +90,32 @@ export class CodeWarnings implements vscode.Disposable {
     for (const e of vscode.window.visibleTextEditors) { void this.refresh(e); }
   }
 
+  /** Security warnings arrive after the scan; they only apply to the scan they were computed for. */
+  setSecurity(scanId: string, items: SecurityItem[], secrets: SecretItem[] = []): void {
+    if (this.report?.scan_id !== scanId) { return; }
+    this.security = new Map();
+    for (const item of items) { this.security.set(item.path, [...(this.security.get(item.path) ?? []), item]); }
+    this.secrets = secrets; this.showSecrets();
+    for (const e of vscode.window.visibleTextEditors) { void this.refresh(e); }
+  }
+
+  /** Problems entries for leaked secrets in the local workspace (a GitHub URL scan has no local files). */
+  private showSecrets(): void {
+    this.secretDiagnostics.clear();
+    const root = this.access?.root;
+    if (!root || !vscode.workspace.getConfiguration('gira').get<boolean>('security.enabled', true)) { return; }
+    const byFile = new Map<string, vscode.Diagnostic[]>();
+    for (const item of visibleSecrets(this.secrets, vscode.workspace.getConfiguration('gira').get<boolean>('security.includeTestFiles', false))) {
+      const d = new vscode.Diagnostic(new vscode.Range(item.line - 1, 0, item.line - 1, Number.MAX_SAFE_INTEGER), secretText(item),
+        item.severity === 'high' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
+      d.source = 'GIRA secrets'; d.code = item.kind;
+      byFile.set(item.path, [...(byFile.get(item.path) ?? []), d]);
+    }
+    for (const [relative, list] of byFile) { this.secretDiagnostics.set(vscode.Uri.joinPath(root, ...relative.split('/')), list); }
+  }
+
   private clear(editor: vscode.TextEditor): void {
-    editor.setDecorations(this.warning, []); editor.setDecorations(this.error, []);
+    editor.setDecorations(this.warning, []); editor.setDecorations(this.error, []); editor.setDecorations(this.secure, []);
   }
 
   private async bundle(relative: string): Promise<Bundle> {
@@ -133,11 +172,27 @@ export class CodeWarnings implements vscode.Disposable {
         return { range: m.range, hoverMessage: hover };
       }));
     }
-    this.diagnostics.set(editor.document.uri, markers.map(m => {
+    const settings = vscode.workspace.getConfiguration('gira');
+    const lineCount = editor.document.lineCount;
+    const security = visibleSecurity(this.security.get(bundle.path) ?? [], settings.get<SecurityLevel>('security.editorMinSeverity', 'medium'),
+      settings.get<boolean>('security.includeTestFiles', false)).filter(i => i.end_line <= lineCount).map(i => ({ item: i,
+      range: new vscode.Range(i.line - 1, 0, i.end_line - 1, editor.document.lineAt(i.end_line - 1).text.length) }));
+    editor.setDecorations(this.secure, security.map(s => {
+      const hover = new vscode.MarkdownString(); hover.appendText(securityText(s.item));
+      if (s.item.more_info) { hover.appendMarkdown(`\n\n[Bandit ${s.item.rule_id} documentation](${s.item.more_info})`); }
+      return { range: s.range, hoverMessage: hover };
+    }));
+    this.diagnostics.set(editor.document.uri, [...markers.map(m => {
       const d = new vscode.Diagnostic(m.range, text(m.finding),
         m.finding.severity === 'error' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
       d.source = 'GIRA'; d.code = m.finding.rule_id; return d;
-    }));
+    }), ...security.map(s => {
+      const d = new vscode.Diagnostic(s.range, securityText(s.item),
+        s.item.severity === 'high' ? vscode.DiagnosticSeverity.Error : s.item.severity === 'medium' ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Information);
+      d.source = 'GIRA security';
+      d.code = s.item.more_info ? { value: s.item.rule_id, target: vscode.Uri.parse(s.item.more_info) } : s.item.rule_id;
+      return d;
+    })]);
   }
 
   private async refresh(editor: vscode.TextEditor): Promise<void> {
@@ -190,7 +245,7 @@ export class CodeWarnings implements vscode.Disposable {
 
   dispose(): void {
     this.generation++; this.report = undefined; this.access = undefined;
-    this.cache.clear(); this.snapshots.clear(); this.diagnostics.dispose(); this.warning.dispose(); this.error.dispose();
+    this.cache.clear(); this.snapshots.clear(); this.diagnostics.dispose(); this.secretDiagnostics.dispose(); this.warning.dispose(); this.error.dispose(); this.secure.dispose();
     for (const d of this.disposables) { d.dispose(); }
   }
 }

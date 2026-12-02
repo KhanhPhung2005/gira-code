@@ -56,10 +56,10 @@ export class DashboardPanel {
         case 'openFile': {
           const folder = this.scannedRoot;
           const relative = message.path;
-          const report = this.lastResult as { files?: Array<{ path: string }> } | undefined;
+          const report = this.lastResult as { files?: Array<{ path: string }>; security?: { secrets?: { items?: Array<{ path: string }> } } } | undefined;
           if (typeof relative !== 'string' || !relative || path.isAbsolute(relative) ||
               relative.includes('\\') || relative.split('/').some((part: string) => part === '..' || part === '.') ||
-              !report?.files?.some(file => file.path === relative)) { return; }
+              !(report?.files?.some(file => file.path === relative) || report?.security?.secrets?.items?.some(item => item.path === relative))) { return; }
           if (!folder) {
             void vscode.window.showInformationMessage('GIRA: Open uses local workspace files. Use Code Warnings for the pinned snapshot.');
             return;

@@ -16,5 +16,8 @@
   "config.stubScenario": "Sample response used in stub mode. Uses built-in sample data only.",
   "command.restartBackend": "Restart Backend",
   "config.backendAutoStart": "Start the bundled local backend automatically for the open Git root (needs Python 3.12+; the first start creates a private environment and downloads packages). Turn off to run the backend yourself.",
-  "config.pythonPath": "Python used to create the backend environment. Empty = auto-detect (py -3 / python3 / python)."
+  "config.pythonPath": "Python used to create the backend environment. Empty = auto-detect (py -3 / python3 / python).",
+  "config.securityEnabled": "After a scan, check every file of the commit for leaked secrets (API keys, private keys, passwords) and check the Python files for common security problems with Bandit. The code is never run and secret values are never shown. Results are possible problems to review, not confirmed vulnerabilities.",
+  "config.securityMinSeverity": "Lowest Bandit severity shown in the editor and the Problems panel.",
+  "config.securityTests": "Also show security warnings and secrets found in test files (tests/, test_*.py, conftest.py)."
 }

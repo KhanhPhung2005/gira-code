@@ -444,6 +444,86 @@ export async function fetchCodeHealth(options: ClientOptions, scanId: string, pa
   finally { clearTimeout(timer); }
 }
 
+/** Security warnings (bandit-v1): Bandit static analysis of the scanned Python files. Advisory, not a ranking. */
+export const SECURITY_LEVELS = ['high', 'medium', 'low'] as const;
+export type SecurityLevel = typeof SECURITY_LEVELS[number];
+export type SecurityItem = { path: string; line: number; end_line: number; rule_id: string; rule_name: string;
+  severity: SecurityLevel; confidence: SecurityLevel; message: string; cwe: number | null; more_info: string | null; test_file: boolean };
+/** Leaked secrets (secret-patterns-v1) in every file of the commit. The value is never sent, only a masked hint. */
+export const SECRET_KINDS = ['PRIVATE_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'AWS_ACCESS_KEY_ID', 'GITHUB_TOKEN', 'GOOGLE_API_KEY',
+  'STRIPE_SECRET_KEY', 'SLACK_TOKEN', 'SLACK_WEBHOOK', 'HUGGINGFACE_TOKEN', 'DATABASE_URL_PASSWORD', 'ENV_FILE_SECRET', 'HARDCODED_SECRET'] as const;
+export type SecretItem = { path: string; line: number; kind: typeof SECRET_KINDS[number]; label: string; severity: 'high' | 'medium';
+  hint: string; test_file: boolean };
+export type Secrets = { files_scanned: number; total: number; truncated: boolean; summary: { high: number; medium: number };
+  env_files: string[]; items: SecretItem[]; skipped: number };
+export type Security = { tool_version: string | null; bandit_error: string | null; files_scanned: number; summary: Record<SecurityLevel, number>;
+  total: number; truncated: boolean; items: SecurityItem[]; unavailable: Record<string, string>; secrets: Secrets };
+/** A repository path from the backend: relative, '/'-separated, no '.' or '..' parts. */
+const repoPath = (p: unknown): p is string => typeof p === 'string' && p.length > 0 && p.length <= 4096 && !p.startsWith('/') &&
+  !p.includes('\\') && !/^[A-Za-z]:/.test(p) && p.split('/').every(part => part !== '' && part !== '.' && part !== '..');
+function parseSecrets(v: unknown): Secrets {
+  requireValid(object(v) && v.policy === 'secret-patterns-v1' && count(v.files_scanned) && count(v.total) && typeof v.truncated === 'boolean' &&
+    object(v.summary) && count(v.summary.high) && count(v.summary.medium) && Array.isArray(v.env_files) && v.env_files.every(repoPath) &&
+    Array.isArray(v.items) && v.items.length <= v.total && Array.isArray(v.skipped_files) && noScoreClaim(v));
+  const items = (v.items as unknown[]).map(i => {
+    requireValid(object(i) && repoPath(i.path) && Number.isSafeInteger(i.line) && i.line >= 1 && SECRET_KINDS.includes(i.kind) &&
+      typeof i.label === 'string' && i.label.length <= 200 && (i.severity === 'high' || i.severity === 'medium') &&
+      typeof i.hint === 'string' && i.hint.length <= 40 && typeof i.test_file === 'boolean' && !('value' in i));
+    return { path: i.path, line: i.line, kind: i.kind, label: i.label, severity: i.severity, hint: i.hint, test_file: i.test_file } as SecretItem;
+  });
+  return { files_scanned: v.files_scanned, total: v.total, truncated: v.truncated, summary: { high: v.summary.high, medium: v.summary.medium },
+    env_files: [...v.env_files], items, skipped: v.skipped_files.length };
+}
+export type SecurityOutcome = Security | { error: string };
+export async function fetchSecurity(options: ClientOptions, scanId: string, paths: string[]): Promise<SecurityOutcome | undefined> {
+  const endpoint = normalizeEndpoint(options.endpoint);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(options.requestTimeoutMs, 180000));  // Bandit reads every file
+  try {
+    if (options.githubSessionId && !/^[a-f0-9]{32}$/.test(options.githubSessionId)) { return undefined; }
+    const prefix = options.githubSessionId ? `/github/${options.githubSessionId}` : '';
+    const response = await fetch(`${endpoint}${prefix}/api/v1/scans/${scanId}/security`, {
+      headers: { Authorization: `Bearer ${options.token}` }, redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) {
+      const body: any = await response.json().catch(() => undefined);
+      const code = object(body) && object(body.error) ? body.error.code : undefined;
+      if (response.status === 404 && code !== 'SCAN_NOT_FOUND') { return { error: 'The running backend has no security check. Run "GIRA: Restart Backend" to start the bundled backend.' }; }
+      return { error: 'The security check could not run for this scan.' };
+    }
+    const v: unknown = await response.json();
+    requireValid(object(v) && v.scan_id === scanId && v.status === 'advisory_not_validated' && v.policy === 'bandit-v1' &&
+      noScoreClaim(v) && object(v.tool) && v.tool.name === 'bandit' && (typeof v.tool.version === 'string' || v.tool.version === null) &&
+      (v.error === null || (object(v.error) && typeof v.error.code === 'string')) &&
+      count(v.files_scanned) && count(v.total) && typeof v.truncated === 'boolean' && object(v.summary) &&
+      SECURITY_LEVELS.every(level => count(v.summary[level])) && Array.isArray(v.items) && Array.isArray(v.unavailable_files) &&
+      v.items.length <= v.total);
+    const allowed = new Set(paths);
+    const items = (v.items as unknown[]).map(i => {
+      requireValid(object(i) && typeof i.path === 'string' && allowed.has(i.path) && Number.isSafeInteger(i.line) && i.line >= 1 &&
+        Number.isSafeInteger(i.end_line) && i.end_line >= i.line && typeof i.rule_id === 'string' && /^B\d{3}$/.test(i.rule_id) &&
+        typeof i.rule_name === 'string' && i.rule_name.length <= 100 && SECURITY_LEVELS.includes(i.severity) &&
+        SECURITY_LEVELS.includes(i.confidence) && typeof i.message === 'string' && i.message.length <= 1000 &&
+        (i.cwe === null || (Number.isSafeInteger(i.cwe) && i.cwe > 0)) && typeof i.test_file === 'boolean' &&
+        (i.more_info === null || (typeof i.more_info === 'string' && i.more_info.startsWith('https://bandit.readthedocs.io/'))));
+      return { path: i.path, line: i.line, end_line: i.end_line, rule_id: i.rule_id, rule_name: i.rule_name, severity: i.severity,
+        confidence: i.confidence, message: i.message, cwe: i.cwe, more_info: i.more_info, test_file: i.test_file } as SecurityItem;
+    });
+    const unavailable: Record<string, string> = Object.create(null);
+    for (const item of v.unavailable_files as unknown[]) {
+      requireValid(object(item) && typeof item.path === 'string' && allowed.has(item.path) && !(item.path in unavailable) &&
+        typeof item.reason === 'string' && /^[A-Z_]{1,64}$/.test(item.reason));
+      unavailable[item.path] = item.reason;
+    }
+    const banditError = v.error === null ? null : v.error.code === 'BANDIT_NOT_INSTALLED'
+      ? 'Bandit is not installed in the backend environment. Run "GIRA: Restart Backend" to update it.'
+      : 'Bandit could not complete the check for this scan.';
+    return { tool_version: v.tool.version, bandit_error: banditError, secrets: parseSecrets(v.secrets), files_scanned: v.files_scanned, summary: { high: v.summary.high, medium: v.summary.medium,
+      low: v.summary.low }, total: v.total, truncated: v.truncated, items, unavailable };
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
 const coverageKeys = ['attempted_files', 'parsed_files', 'failed_files', 'syntax_error_files', 'skipped_files', 'total_functions'] as const;
 function parseAnalysis(value: unknown): FunctionAnalysis {
   requireValid(object(value) && ['not_run', 'completed', 'partial', 'failed'].includes(value.function_analysis_status) &&
