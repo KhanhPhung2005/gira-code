@@ -8,7 +8,7 @@ export class ServiceError extends Error {
 export function explainError(error: unknown): string {
   const code = error instanceof ServiceError ? error.code : 'CONNECTION_FAILED';
   const messages: Record<string, string> = {
-    GITHUB_IMPORT_UNAVAILABLE: 'The running backend has no GitHub import API. Restart backend.sprint2_api from the updated gira-code folder.',
+    GITHUB_IMPORT_UNAVAILABLE: 'The running backend has no GitHub import API. Run "GIRA: Restart Backend" to start the bundled backend.',
     GITHUB_URL_INVALID: 'Enter a URL like https://github.com/owner/repo.',
     GITHUB_IMPORT_FAILED: 'Could not download the public repository from GitHub. Check the URL, the network and Git on the backend machine.',
     RESCAN_REQUIRED: 'This report uses an older version. Run a new scan.',

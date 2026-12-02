@@ -4,6 +4,7 @@
 - The local service now installs exact, tested package versions (the same as CI), so every user gets the same set. This needs Python 3.12 or newer.
 - New English README for the Marketplace listing, with links to the now public source repository and its issue tracker.
 - The dashboard header shows a short "GIRA ✓ Connected" status; the backend address moved to its tooltip.
+- The extension ID is now gira-c1se74.gira-git-analysis. Setting descriptions and messages no longer use internal project terms.
 
 ## 0.4.0 (2026-11-30)
 - The extension starts the bundled backend itself for the open Git root (gira.backend.autoStart, on by default): it finds Python 3.10+, creates a private environment on first use, generates the session token and stops the backend when VS Code closes. New command GIRA: Restart Backend and setting gira.pythonPath.
