@@ -10,6 +10,7 @@ import { AnnotationController } from './editorAnnotations';
 import { CodeWarnings } from './codeWarnings';
 import { fileContexts } from './fileContext';
 import { BackendManager } from './backendLauncher';
+import { findGitRoot, GIT_ROOT_MESSAGES } from './gitRoot';
 
 let backend: BackendManager | undefined;
 
@@ -59,10 +60,23 @@ export function activate(context: vscode.ExtensionContext): void {
     try { endpoint = autoStartFor(folderPath); } catch { return true; }  // invalid serviceUrl is reported by the caller
     if (!endpoint || !backend) { return true; }
     const manager = backend, target = endpoint;
+    // The backend serves one Git root: start it for the repository that contains the folder, or explain the problem
+    // instead of letting /api/v1/repository answer 422 (no Git, no repository, no commits).
+    const repo = await findGitRoot(folderPath!);
+    if (repo.kind !== 'ok') {
+      const message = GIT_ROOT_MESSAGES[repo.kind];
+      backendOutput?.appendLine(`${folderPath}: ${message}`);
+      if (interactive) {
+        void vscode.window.showErrorMessage(`GIRA: ${message}`, 'Show log').then(choice => { if (choice) { backendOutput?.show(); } });
+      }
+      return false;
+    }
+    if (repo.subfolder) { backendOutput?.appendLine(`The open folder ${folderPath} is inside the Git repository ${repo.root}; GIRA analyzes the repository root.`); }
+    const root = repo.root;
     try {
       const outcome = await vscode.window.withProgress({
         location: interactive ? vscode.ProgressLocation.Notification : vscode.ProgressLocation.Window, title: 'GIRA: Starting backend…',
-      }, () => restart ? manager.restart(target, folderPath!) : manager.ensure(target, folderPath!));
+      }, () => restart ? manager.restart(target, root) : manager.ensure(target, root));
       if (outcome === 'started') { void statusBar?.refresh(); }
       return true;
     } catch (error) {
@@ -120,6 +134,15 @@ export function activate(context: vscode.ExtensionContext): void {
     let endpoint: string;
     try { endpoint = normalizeEndpoint(config.get<string>('serviceUrl', 'http://127.0.0.1:8765')); }
     catch { panel.post({ command: 'repository', status: 'invalid_config', workspacePath }); return; }
+    // When GIRA manages the backend, check the folder first; a backend started by hand reports the same problems
+    // through /api/v1/repository (handled below).
+    if (backend && workspacePath && vscode.workspace.workspaceFolders?.[0]?.uri.scheme === 'file') {
+      const repo = await findGitRoot(workspacePath);
+      if (repo.kind !== 'ok') {
+        panel.post({ command: 'repository', status: repo.kind, workspacePath, endpoint, message: GIT_ROOT_MESSAGES[repo.kind] });
+        return;
+      }
+    }
     await ensureBackend(workspacePath || undefined, false);
     const token = await context.secrets.get(`session:${endpoint}`);
     if (!token) { panel.post({ command: 'repository', status: 'missing_token', workspacePath, endpoint }); return; }
@@ -135,6 +158,15 @@ export function activate(context: vscode.ExtensionContext): void {
         panel.post({ command: 'repository', status: 'wrong_backend', workspacePath, endpoint }); return;
       }
       const response = await fetch(`${endpoint}/api/v1/repository`, { headers, redirect: 'error', signal: controller.signal });
+      if (response.status === 422) {
+        // The backend serves a folder that is not a usable Git root: show why instead of "Backend unreachable".
+        const body = await response.json().catch(() => undefined) as { error?: { code?: unknown } } | undefined;
+        const code = typeof body?.error?.code === 'string' ? body.error.code : '';
+        const status = code === 'WORKSPACE_NOT_GIT' ? 'not_repo' : code === 'REVISION_INVALID' ? 'no_commits' : undefined;
+        if (status) { panel.post({ command: 'repository', status, workspacePath, endpoint, message: GIT_ROOT_MESSAGES[status] }); return; }
+        panel.post({ command: 'repository', status: 'offline', workspacePath, endpoint, message: explainError(new ServiceError(code || 'REPOSITORY_FAILED')) });
+        return;
+      }
       if (!response.ok) { throw new Error('REPOSITORY_FAILED'); }
       const repository = await response.json() as Record<string, unknown>;
       if (typeof repository.root_path !== 'string' || typeof repository.full_commit_hash !== 'string' ||
@@ -230,6 +262,12 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!stub && !await ensureBackend((folder ?? folders?.[0])?.uri.fsPath, true)) { return; }
       const token = stub ? '' : await sessionToken(endpoint);
       if (token === undefined) { return; }
+      // A subfolder of a repository is scanned as its repository root (the folder the backend serves).
+      let repositoryPath = folder?.uri.fsPath ?? '';
+      if (!stub && folder) {
+        const repo = await findGitRoot(folder.uri.fsPath);
+        if (repo.kind === 'ok') { repositoryPath = repo.root; }
+      }
       active = new AbortController();
       const controller = active;
       statusBar?.scanning();
@@ -261,7 +299,7 @@ export function activate(context: vscode.ExtensionContext): void {
             apiVersion: config.get<'v1' | 'v2'>('apiVersion', 'v1'),
             requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
             scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000) + (githubUrl ? 610000 : 0), pollIntervalMs: 750,
-          }, folder?.uri.fsPath ?? '', requestedRevision ?? config.get<string>('revision', 'HEAD'),
+          }, repositoryPath, requestedRevision ?? config.get<string>('revision', 'HEAD'),
           event => {
             if (event.githubSessionId) { githubSessionId = event.githubSessionId; }
             update(event.message, event.status?.progress_percent);
@@ -271,7 +309,8 @@ export function activate(context: vscode.ExtensionContext): void {
       previous = { result, name, stub };
       let reviewPriority: Awaited<ReturnType<typeof fetchReviewPriority>>;
       codeWarnings?.setReport(stub ? undefined : result, stub ? undefined : {
-        endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token, root: folder?.uri,
+        endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token,
+        root: folder ? (repositoryPath === folder.uri.fsPath ? folder.uri : vscode.Uri.file(repositoryPath)) : undefined,
       });
       sidebar.post({ command: 'state', scanning: false, hasResult: true, files: result.files.length,
         functions: result.functions?.length ?? null, warnings: result.warnings.length, ml: mlState });

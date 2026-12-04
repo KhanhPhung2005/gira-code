@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-04)
+- Fix: opening a folder that is not a Git repository, a repository without commits, or a machine without Git no longer leaves the dashboard at "Backend unreachable" while the service answers 422. GIRA now checks the folder first and says what to do: install Git, open a folder made with `git clone` (a ZIP download has no Git history), or commit once.
+- Opening a subfolder of a repository now works: GIRA starts the service for the repository root and scans the whole repository.
+
 ## 0.5.0 (2026-12-02)
 - New leaked-secret check: every file of the scanned commit is searched for provider API keys (OpenAI, Anthropic, AWS, GitHub, Google, Stripe, Slack, Hugging Face), private keys, database URLs with a password, committed .env files and hard-coded secrets. Only the kind, file, line and length are reported, never the value. Results are listed first in the Security tab and in the Problems panel (source "GIRA secrets"); `pragma: allowlist secret` hides a false positive.
 - New security check: after each scan the local service runs Bandit 1.9.4 on the Python files of the scanned commit. A new Security tab lists the warnings with severity, confidence, rule, CWE and a link to the rule; the file table gets a Security column. Medium and high warnings also appear in the editor and the Problems panel (settings gira.security.enabled, gira.security.editorMinSeverity, gira.security.includeTestFiles). The warnings are advisory and are not part of any ranking.
