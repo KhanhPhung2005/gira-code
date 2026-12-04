@@ -1,8 +1,9 @@
 import { AlertTriangle, CheckCircle2, Cpu, Database, FolderGit2, GitCommitHorizontal, KeyRound, Play, ShieldCheck } from 'lucide-react';
 
 export type RepositoryState = {
-  status: 'checking' | 'ready' | 'missing_token' | 'token_invalid' | 'offline' | 'wrong_backend' | 'invalid_config' | 'demo';
-  workspacePath?: string; endpoint?: string; rootPath?: string; branch?: string | null;
+  status: 'checking' | 'ready' | 'missing_token' | 'token_invalid' | 'offline' | 'wrong_backend' | 'invalid_config' | 'demo'
+    | 'not_repo' | 'no_commits' | 'git_missing';
+  message?: string; workspacePath?: string; endpoint?: string; rootPath?: string; branch?: string | null;
   fullCommitHash?: string; shallow?: boolean; pilotModelEnabled?: boolean;
   probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean;
   configuration?: { exclusions?: string[]; max_files?: number; max_commits?: number; function_policy?: string };
@@ -19,6 +20,8 @@ const card = 'border border-[#2a3039] bg-[#14171c] p-4';
 const heading = 'text-[11px] font-bold tracking-[0.08em] uppercase text-slate-300';
 const label = 'text-[10px] uppercase tracking-widest text-slate-500';
 
+const same = (path: string) => path.toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '');
+
 function statusText(status: RepositoryState['status'] | undefined): string {
   switch (status) {
     case 'ready': return 'Connected';
@@ -28,6 +31,9 @@ function statusText(status: RepositoryState['status'] | undefined): string {
     case 'wrong_backend': return 'Wrong backend';
     case 'invalid_config': return 'Invalid backend address';
     case 'demo': return 'Sample data mode';
+    case 'not_repo': return 'Not a Git repository';
+    case 'no_commits': return 'No commits yet';
+    case 'git_missing': return 'Git not found';
     default: return 'Checking';
   }
 }
@@ -52,8 +58,11 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
             <div className="grid grid-cols-[120px_1fr] gap-3"><span className={label}>Workspace path</span><span className="text-slate-300 break-all">{workspace || 'Not open'}</span></div>
             <div className="grid grid-cols-[120px_1fr] gap-3"><span className={label}>Backend root</span><span className="text-slate-300 break-all">{repository?.rootPath ?? 'Not verified'}</span></div>
           </div>
-          {ready && repository.rootPath && workspace && repository.rootPath.toLowerCase().replace(/\\/g, '/') !== workspace.toLowerCase().replace(/\\/g, '/') &&
-            <p className="mt-2 text-amber-300">{'The workspace differs from the backend Git root. Open the right repository before scanning.'}</p>}
+          {repository?.message && !ready && <p className="mt-2 text-amber-300">{repository.message}</p>}
+          {ready && repository.rootPath && workspace && same(repository.rootPath) !== same(workspace) &&
+            (same(workspace).startsWith(same(repository.rootPath) + '/')
+              ? <p className="mt-2 text-sky-300">{'The open folder is inside this Git repository; GIRA scans the whole repository from its root.'}</p>
+              : <p className="mt-2 text-amber-300">{'The workspace differs from the backend Git root. Open the right repository before scanning.'}</p>)}
         </section>
 
         <section className={card}>
