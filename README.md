@@ -104,7 +104,7 @@ pytest                                          # chạy toàn bộ test
 python backend/scan_history.py <đường-dẫn-repo> [revision]
 ```
 
-Backend và ML offline dùng Python 3.15 (CI cũng chạy 3.15; `requirements-ml-pilot.txt` ghim phiên bản thư viện ML). Người dùng extension chỉ cần Python 3.10 trở lên.
+Backend và ML offline dùng Python 3.15 (CI cũng chạy 3.15; `requirements-ml-pilot.txt` ghim phiên bản thư viện ML). Người dùng extension cần Python 3.12 trở lên (`MIN_PYTHON` trong `extension/src/backendLauncher.ts`; các gói đã ghim cần 3.12).
 
 
 Sprint 1 loopback prototype: [API contract and FE fixtures](docs/API_CONTRACT_EXAMPLES.md).
