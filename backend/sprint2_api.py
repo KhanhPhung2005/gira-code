@@ -6,6 +6,9 @@ import io
 import os
 from pathlib import Path
 import secrets
+import sys
+import threading
+import time
 import tokenize
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
@@ -422,6 +425,32 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     return app
 
 
+def watch_parent(server, stream=None, grace_seconds=10.0, hard_exit=os._exit):
+    """Stop `server` when the process that started us goes away (CK-043).
+
+    The VS Code extension starts the backend with a pipe on stdin and never writes to it. When the extension host ends
+    in any way (normal close, crash, Task Manager kill), the OS closes its end of the pipe and a read here returns EOF.
+    Then the server is asked to stop; if a running scan keeps it busy for longer than `grace_seconds`, the process exits
+    anyway. That is safe: SQLite commits are atomic and `recover_interrupted` marks the unfinished scan on the next start.
+    """
+    stream = stream if stream is not None else sys.stdin.buffer
+
+    def run():
+        try:
+            while stream.read(4096):
+                pass
+        except (OSError, ValueError):
+            pass  # a broken or closed pipe means the same thing as EOF
+        server.should_exit = True
+        if grace_seconds is not None:
+            time.sleep(grace_seconds)
+            hard_exit(0)
+
+    thread = threading.Thread(target=run, name='gira-parent-watch', daemon=True)
+    thread.start()
+    return thread
+
+
 def main():
     import uvicorn
     parser = argparse.ArgumentParser(description='GIRA Sprint 2 service (v1 plus transitional v2 compatibility)')
@@ -429,6 +458,9 @@ def main():
     parser.add_argument('--database', type=Path)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--exit-with-parent', action='store_true',
+                        help='Stop when stdin closes, i.e. when the process that started the service (the VS Code '
+                             'extension) ends. Leave off when running the service by hand in a terminal.')
     parser.add_argument('--pilot-model', type=Path,
                         help='Explicit path to a trusted local pilot .joblib artifact')
     parser.add_argument('--defect-probability', choices=('off', 'on'), default='on',
@@ -437,7 +469,10 @@ def main():
     config = ExtractionConfig.model_validate_json(args.config.read_text(encoding='utf-8')) if args.config else ExtractionConfig()
     app = create_app(args.repository, persistent_session_token(args.repository), args.database,
                      config, args.pilot_model, probability_mode=args.defect_probability)
-    uvicorn.run(app, host='127.0.0.1', port=args.port)
+    server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=args.port))
+    if args.exit_with_parent:
+        watch_parent(server)
+    server.run()
 
 
 if __name__ == '__main__':

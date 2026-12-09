@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Fix: the local service now stops when VS Code stops, even after a crash or a forced kill, instead of keeping port 8765 busy. GIRA starts it with `--exit-with-parent`: the service watches a pipe from the extension and exits when that pipe closes.
+
 ## 0.5.1 (2026-12-04)
 - Fix: opening a folder that is not a Git repository, a repository without commits, or a machine without Git no longer leaves the dashboard at "Backend unreachable" while the service answers 422. GIRA now checks the folder first and says what to do: install Git, open a folder made with `git clone` (a ZIP download has no Git history), or commit once.
 - Opening a subfolder of a repository now works: GIRA starts the service for the repository root and scans the whole repository.
