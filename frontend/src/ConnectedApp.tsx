@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AlertTriangle, Bug, Download, FileCode2, RefreshCw, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, Bug, Download, FileCode2, KeyRound, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import { InspectorSetup, type RepositoryState } from './InspectorSetup';
 import { type FilePriority, FUNCTION_TOP, functionPriorityText, reasonSummary, reviewTier, reviewTierText, warningText, healthFindingText, type CodeHealth } from './explain';
 
@@ -20,7 +20,17 @@ type ScanResult = { scan_id: string; revision: string; full_commit_hash: string;
   files: FileRow[]; functions?: FunctionRow[];
   warnings: Array<{ code?: string; message: string; file_path?: string | null; next_action?: string | null }>;
   pilot_scores?: Record<string, number>; review_priority?: Record<string, FilePriority>;
-  ml_ranking?: MlRanking; code_health?: CodeHealth; demo?: boolean; workspace_path?: string };
+  ml_ranking?: MlRanking; code_health?: CodeHealth; security?: SecurityOutcome; demo?: boolean; workspace_path?: string };
+type SecurityLevel = 'high' | 'medium' | 'low';
+const LEVELS: SecurityLevel[] = ['high', 'medium', 'low'];
+type SecurityItem = { path: string; line: number; end_line: number; rule_id: string; rule_name: string; severity: SecurityLevel;
+  confidence: SecurityLevel; message: string; cwe: number | null; more_info: string | null; test_file: boolean };
+type SecretItem = { path: string; line: number; kind: string; label: string; severity: 'high' | 'medium'; hint: string; test_file: boolean };
+type Secrets = { files_scanned: number; total: number; truncated: boolean; summary: { high: number; medium: number };
+  env_files: string[]; items: SecretItem[]; skipped: number };
+type SecurityOutcome = { tool_version: string | null; bandit_error: string | null; secrets: Secrets; files_scanned: number; summary: Record<SecurityLevel, number>; total: number;
+  truncated: boolean; items: SecurityItem[]; unavailable: Record<string, string> } | { error: string };
+const levelBadge = (level: SecurityLevel) => level === 'high' ? 'badge badge-red' : level === 'medium' ? 'badge badge-yellow' : 'badge badge-blue';
 type MlFeature = 'churn' | 'executable_loc' | 'commits_365d';
 type MlRanking = { model: string; flagged: number; total: number; unscored: string[];
   evidence: { recall_at_20pct: number; churn_recall_at_20pct: number; delta_ci95: [number, number]; verdict: string };
@@ -33,7 +43,7 @@ const mlWhy = (item: MlRanking['files'][string]) => (Object.keys(ML_LABEL) as Ml
 type HostMessage =
   | { command: 'workspace'; path: string }
   | { command: 'navigate'; tab: string }
-  | { command: 'repository'; status: RepositoryState['status']; workspacePath?: string; endpoint?: string;
+  | { command: 'repository'; status: RepositoryState['status']; message?: string; workspacePath?: string; endpoint?: string;
       rootPath?: string; branch?: string | null; fullCommitHash?: string; shallow?: boolean;
       configuration?: RepositoryState['configuration']; warnings?: RepositoryState['warnings']; pilotModelEnabled?: boolean;
       probabilityEnabled?: boolean | null; mlRankingAvailable?: boolean }
@@ -70,7 +80,7 @@ const host = window.acquireVsCodeApi?.();
 const metric = (value: number | null | undefined) => value == null ? '—' : value.toLocaleString('en-US');
 
 export function ConnectedApp() {
-  const [tab, setTab] = useState<'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'labels'>('setup');
+  const [tab, setTab] = useState<'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'labels' | 'security'>('setup');
   const [rankingMode, setRankingMode] = useState<'churn' | 'ml' | 'tier' | 'hotspot'>('churn');  // churn stays the official default
   const [workspace, setWorkspace] = useState('');
   const [revision, setRevision] = useState('HEAD');
@@ -94,14 +104,16 @@ export function ConnectedApp() {
   const [probability, setProbability] = useState<Probability | null>(null);
   const [probabilityError, setProbabilityError] = useState('');
   const [exportStatus, setExportStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [minLevel, setMinLevel] = useState<SecurityLevel>('medium');  // Low is mostly noise (assert, imports)
+  const [showTests, setShowTests] = useState(false);
 
   useEffect(() => {
     const receive = (event: MessageEvent<HostMessage>) => {
       const message = event.data;
       if (!message || typeof message.command !== 'string') { return; }
       if (message.command === 'workspace') { setWorkspace(message.path); }
-      if (message.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'labels'].includes(message.tab)) {
-        setTab(message.tab as 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'labels');
+      if (message.command === 'navigate' && ['setup', 'progress', 'report', 'inspection', 'diagnostics', 'labels', 'security'].includes(message.tab)) {
+        setTab(message.tab as 'setup' | 'progress' | 'report' | 'inspection' | 'diagnostics' | 'labels' | 'security');
         if (message.tab === 'labels') { host?.postMessage({ command: 'bugfixCandidates' }); }
       }
       if (message.command === 'configuredRevision') {
@@ -207,6 +219,14 @@ export function ConnectedApp() {
   const selectedFunctions = functions.filter(fn => fn.file_path === selectedPath);
   const totalChurn = files.reduce((sum, file) => sum + (file.churn ?? 0), 0);
   const hasPilot = !!result?.pilot_scores;
+  const security = result?.security && 'items' in result.security ? result.security : undefined;
+  const securityError = result?.security && 'error' in result.security ? result.security.error : security?.bandit_error ?? '';
+  const secrets = security?.secrets;
+  const shownSecrets = (secrets?.items ?? []).filter(i => showTests || !i.test_file);
+  const leaked = (secrets?.items ?? []).filter(i => !i.test_file).length;
+  const shownSecurity = (security?.items ?? []).filter(i => LEVELS.indexOf(i.severity) <= LEVELS.indexOf(minLevel) && (showTests || !i.test_file));
+  const securityByFile = new Map<string, number>();  // medium and high warnings per file
+  for (const i of security?.items ?? []) { if (i.severity !== 'low') { securityByFile.set(i.path, (securityByFile.get(i.path) ?? 0) + 1); } }
 
   const nav = [
     ['setup', '1. Setup & Scan', repository?.status === 'ready' ? 'READY' : 'CONFIG'],
@@ -215,6 +235,7 @@ export function ConnectedApp() {
     ['inspection', '4. Code & Inspection', result ? `${functions.length} FUNCS` : '—'],
     ['diagnostics', '5. Diagnostics & Warnings', `${(result?.warnings.length ?? repository?.warnings?.length ?? 0)} ISSUES`],
     ['labels', '6. Confirm bug fixes', candidates ? `${candidates.labeled}/${candidates.required}` : '—'],
+    ['security', '7. Security warnings', security ? `${leaked} SECRETS · ${security.summary.high} HIGH` : '—'],
   ] as const;
 
   return <div className="inspector-shell min-h-screen bg-[#0b0c0e] text-slate-200 text-xs">
@@ -256,6 +277,8 @@ export function ConnectedApp() {
               {priority && <span className="badge badge-blue">{`Review priority (holdout v6): ${priorityCount} files in top 20%`}</span>}
               {ml && <span className="badge badge-yellow">{`ML ranking available (experimental): ${ml.flagged} files in ML top 20%`}</span>}
               {health && <span className={health.hotspots ? 'badge badge-yellow' : 'badge badge-blue'}>{`Code health (rule-based): ${health.hotspot_policy ? `${health.hotspots} hotspots` : 'hotspots need full history'}`}</span>}
+              {secrets && <button className={leaked ? 'badge badge-red' : 'badge badge-blue'} onClick={() => setTab('security')}>{leaked ? `Leaked secrets: ${leaked}` : 'No leaked secrets found'}</button>}
+              {security && <button className={security.summary.high ? 'badge badge-red' : 'badge badge-blue'} onClick={() => setTab('security')}>{`Security (Bandit): ${security.summary.high} high · ${security.summary.medium} medium · ${security.summary.low} low`}</button>}
               {hasTiers && <span className="badge badge-yellow">{`Review tiers: ${tierCount(1)} files where churn + ML agree · ${tierCount(2)} flagged by one`}</span>}</div>
             <p className="font-mono text-xs break-all">Commit: {result.full_commit_hash}</p>
             <p className="text-xs text-slate-400">Revision: {result.revision} · Schema: {result.feature_schema_version ?? 'Git prototype'} · {`${files.length} files · ${functions.length} functions · ${metric(totalChurn)} churn lines`}</p>
@@ -275,7 +298,7 @@ export function ConnectedApp() {
             {byMl && <p className="text-xs text-amber-200 mb-2">{`Experimental ML order from the frozen learning-to-rank model rank_v6 (code size, commits in the last year, churn; trained on bug fixes of 20 open-source Python projects). On holdout v6 its top 20% caught ${(ml!.evidence.recall_at_20pct * 100).toFixed(1)}% of later-fixed files versus ${(ml!.evidence.churn_recall_at_20pct * 100).toFixed(1)}% for churn, but the gain is not statistically proven (95% CI ${ml!.evidence.delta_ci95[0] >= 0 ? '+' : ''}${(ml!.evidence.delta_ci95[0] * 100).toFixed(1)} to +${(ml!.evidence.delta_ci95[1] * 100).toFixed(1)} points), so churn stays the official order. ${ml!.unscored.length} test/docs/script files are not ranked by the model.`}</p>}
             <p className="text-xs text-slate-400 mb-3">{'Churn is lines added + deleted in the analyzed history; it is not a defect probability.'}
               {priority && ' The "Review priority" column marks the 20% of files with the highest churn in this repository (evaluated on holdout v6: it caught 58.6% of files with a bug fix within 90 days, versus about 20% at random). It is a suggested order, not a probability.'}</p>
-            <table className="gira-table w-full"><thead><tr><th>File</th><th>Added</th><th>Deleted</th><th>Churn</th><th>Commits</th><th>Authors</th><th>LOC</th>{priority && <th>{'Review priority'}</th>}{priority && <th>{'Reasons / warnings'}</th>}{ml && <th>{'ML rank (exp.)'}</th>}{hasTiers && <th>{'Review tier'}</th>}{health && <th>{'Code health'}</th>}{byMl && <th>{'ML: main factors'}</th>}{hasPilot && <th>Pilot score</th>}<th>{'Details'}</th></tr></thead>
+            <table className="gira-table w-full"><thead><tr><th>File</th><th>Added</th><th>Deleted</th><th>Churn</th><th>Commits</th><th>Authors</th><th>LOC</th>{priority && <th>{'Review priority'}</th>}{priority && <th>{'Reasons / warnings'}</th>}{ml && <th>{'ML rank (exp.)'}</th>}{hasTiers && <th>{'Review tier'}</th>}{health && <th>{'Code health'}</th>}{security && <th title="Bandit warnings of medium or high severity">{'Security'}</th>}{byMl && <th>{'ML: main factors'}</th>}{hasPilot && <th>Pilot score</th>}<th>{'Details'}</th></tr></thead>
               <tbody>{rankedFiles.map(file => <tr key={file.path}><td className="font-mono text-xs">{file.path}</td>
                 <td>{metric(file.added_lines)}</td><td>{metric(file.deleted_lines)}</td><td>{metric(file.churn)}</td><td>{metric(file.touching_commits)}</td><td>{metric(file.contributor_count)}</td><td>{metric(file.loc)}</td>
                 {priority && <td>{priority[file.path]?.top ? <span className="badge badge-yellow">#{priority[file.path].rank} · Top 20%</span> : <span className="text-slate-500">#{priority[file.path]?.rank ?? '—'}</span>}</td>}
@@ -285,6 +308,7 @@ export function ConnectedApp() {
                   : <span className="text-slate-500">#{ml.files[file.path].rank}</span>) : <span className="text-slate-500" title="Not ranked by the model (test, docs or script file)">—</span>}</td>}
                 {hasTiers && <td>{(tier => <span className={tier === 1 ? 'badge badge-yellow' : tier === 2 ? 'badge badge-blue' : 'text-slate-500'}>{reviewTierText(tier, priority![file.path]?.top)}</span>)(tierOf(file.path))}</td>}
                 {health && <td>{health.files[file.path] ? <span className={health.files[file.path].level === 'alert' ? 'badge badge-red' : health.files[file.path].level === 'warning' ? 'badge badge-yellow' : 'badge badge-blue'}>{health.files[file.path].score.toFixed(1)}{health.files[file.path].hotspot ? ' · Hotspot' : ''}</span> : <span className="text-slate-500" title={health.unavailable[file.path] ?? 'Not scored'}>—</span>}</td>}
+                {security && <td>{securityByFile.get(file.path) ? <button className="badge badge-red" onClick={() => setTab('security')}>{securityByFile.get(file.path)}</button> : <span className="text-slate-500">—</span>}</td>}
                 {byMl && <td className="text-[11px] max-w-[300px]">{ml!.files[file.path] ? mlWhy(ml!.files[file.path]) : <span className="text-slate-500">—</span>}</td>}
                 {hasPilot && <td>{result.pilot_scores?.[file.path]?.toFixed(3) ?? '—'}</td>}<td><button className="text-sky-300" onClick={() => inspect(file.path)}>Inspect</button></td></tr>)}</tbody></table>
             {!files.length && <p className="text-xs text-slate-400 mt-3">{'No Python files in the result.'}</p>}
@@ -362,6 +386,44 @@ export function ConnectedApp() {
                   <td><b>{pct(f.probability)}</b></td><td className="text-slate-400">{pct(f.interval90[0])} – {pct(f.interval90[1])}</td></tr>)}</tbody></table></>}
           </section>}
         </div> : <section className="gira-card text-sm text-slate-400">{'Scan a real repository (not sample data) before confirming bug fixes.'}</section>)}
+        {tab === 'security' && (result && !result.demo ? <div className="space-y-4">
+          {secrets && <section className="gira-card space-y-2 overflow-x-auto">
+            <h2 className="font-semibold text-lg flex gap-2 items-center"><KeyRound className="w-4 h-4 text-rose-300" /> {'Leaked secrets'} <span className="badge badge-yellow">{'Pattern check · every file of the commit'}</span></h2>
+            <p className="text-xs text-slate-400">{'GIRA looks in every file of the scanned commit (code, .env, YAML, JSON…) for API keys of known providers (OpenAI, Anthropic, AWS, GitHub, Google, Stripe, Slack, Hugging Face), private keys, database URLs with a password, secrets in committed .env files and random-looking strings assigned to names such as api_key or client_secret. The secret itself is never shown or sent anywhere, only its kind and length. Fake keys in tests can match, and secrets in unknown formats can be missed. Mark a line that is not a secret with the comment "pragma: allowlist secret".'}</p>
+            <div className="flex flex-wrap items-center gap-2 text-xs"><span className={secrets.summary.high ? 'badge badge-red' : 'badge badge-blue'}>{`${secrets.summary.high} high`}</span><span className={secrets.summary.medium ? 'badge badge-yellow' : 'badge badge-blue'}>{`${secrets.summary.medium} medium`}</span>
+              <span className="text-slate-400">{`${secrets.files_scanned} files checked${secrets.skipped ? ` · ${secrets.skipped} skipped (lock, generated or larger than 512 KB)` : ''}${secrets.truncated ? ` · showing the first ${secrets.items.length} of ${secrets.total}` : ''}`}</span></div>
+            {secrets.env_files.length > 0 && <p className="text-xs text-amber-300 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{`Committed .env file${secrets.env_files.length > 1 ? 's' : ''}: ${secrets.env_files.join(', ')}. .env files usually hold secrets: add them to .gitignore and commit a .env.example without values instead.`}</p>}
+            {shownSecrets.length > 0 && <p className="text-xs text-rose-200">{'If a key is real: revoke or rotate it at the provider first, then move it to an environment variable or a secret manager. Deleting the line is not enough, because the key stays in the Git history.'}</p>}
+            {shownSecrets.length > 0 && <table className="gira-table w-full"><thead><tr><th>{'Severity'}</th><th>{'Kind'}</th><th>File</th><th>{'Line'}</th><th>{'Hint'}</th><th>Editor</th></tr></thead>
+              <tbody>{shownSecrets.map((i, index) => <tr key={`${i.path}:${i.line}:${i.kind}:${index}`}>
+                <td><span className={i.severity === 'high' ? 'badge badge-red' : 'badge badge-yellow'}>{i.severity}</span></td><td>{i.label}</td>
+                <td className="font-mono text-xs">{i.path}{i.test_file && <span className="text-slate-500">{' (test)'}</span>}</td><td>{i.line}</td>
+                <td className="font-mono text-xs text-slate-400">{i.hint}</td>
+                <td><button className="text-sky-300" onClick={() => openFile(i.path, i.line)}>{'Open'}</button></td></tr>)}</tbody></table>}
+            {!shownSecrets.length && <p className="text-xs text-slate-400">{secrets.total ? 'Only test files have matches; tick "Include test files" below to see them.' : 'No leaked secrets found. This does not prove there are none.'}</p>}
+          </section>}
+          <section className="gira-card space-y-2">
+            <h2 className="font-semibold text-lg flex gap-2 items-center"><ShieldAlert className="w-4 h-4 text-violet-300" /> {'Security warnings'} <span className="badge badge-yellow">{'Bandit · static analysis · not validated'}</span></h2>
+            <p className="text-xs text-slate-400">{'Bandit reads the Python files of the scanned commit and flags known insecure patterns, such as eval, shell=True, pickle, weak hashes, hard-coded passwords or requests without a timeout. It never runs the code. Each warning is a possible problem to check, not a confirmed vulnerability: there can be false positives, and Bandit finds neither logic bugs nor vulnerable dependencies. Security warnings are not part of the review priority or any probability.'}</p>
+            {securityError && <p className="text-xs text-amber-300 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{securityError}</p>}
+            {!result.security && <p className="text-xs text-slate-400">{'The security check is off (setting gira.security.enabled) or has not run for this scan.'}</p>}
+            {security && <><div className="flex flex-wrap items-center gap-2 text-xs">{LEVELS.map(level => <span key={level} className={levelBadge(level)}>{`${security.summary[level]} ${level}`}</span>)}
+              <span className="text-slate-400">{`Bandit ${security.tool_version ?? '—'} · ${security.files_scanned} files checked${Object.keys(security.unavailable).length ? ` · ${Object.keys(security.unavailable).length} could not be read` : ''}${security.truncated ? ` · showing the first ${security.items.length} of ${security.total}` : ''}`}</span></div>
+              <div className="flex flex-wrap items-center gap-2 text-xs"><span className="text-slate-400">{'Show:'}</span>
+                {LEVELS.map(level => <button key={level} className={minLevel === level ? 'badge badge-blue' : 'btn-secondary text-xs'} onClick={() => setMinLevel(level)}>{level === 'high' ? 'High only' : level === 'medium' ? 'Medium and high' : 'All'}</button>)}
+                <label className="flex items-center gap-1 text-slate-300"><input type="checkbox" checked={showTests} onChange={event => setShowTests(event.target.checked)} /> {'Include test files'}</label></div></>}
+          </section>
+          {security && <section className="gira-card overflow-x-auto">
+            <table className="gira-table w-full"><thead><tr><th>{'Severity'}</th><th>{'Confidence'}</th><th>File</th><th>{'Line'}</th><th>{'Rule'}</th><th>{'Problem'}</th><th>Editor</th></tr></thead>
+              <tbody>{shownSecurity.map((i, index) => <tr key={`${i.path}:${i.line}:${i.rule_id}:${index}`}>
+                <td><span className={levelBadge(i.severity)}>{i.severity}</span></td><td className="text-slate-400">{i.confidence}</td>
+                <td className="font-mono text-xs">{i.path}{i.test_file && <span className="text-slate-500">{' (test)'}</span>}</td><td>{i.line === i.end_line ? i.line : `${i.line}–${i.end_line}`}</td>
+                <td className="whitespace-nowrap">{i.more_info ? <a className="text-sky-300" href={i.more_info}>{i.rule_id}</a> : i.rule_id} <span className="text-slate-500">{i.rule_name}</span></td>
+                <td className="max-w-[460px]">{i.message}{i.cwe && <span className="text-slate-500">{` (CWE-${i.cwe})`}</span>}</td>
+                <td><button className="text-sky-300" onClick={() => openFile(i.path, i.line)}>{'Open'}</button></td></tr>)}</tbody></table>
+            {!shownSecurity.length && <p className="text-xs text-slate-400 mt-2">{security.total ? 'No warnings match the current filter.' : 'Bandit found no warnings. This does not prove the code is secure.'}</p>}
+          </section>}
+        </div> : <section className="gira-card text-sm text-slate-400">{'Scan a real repository (not sample data) to check security warnings.'}</section>)}
         {tab === 'diagnostics' && <div className="space-y-4"><section className="gira-card space-y-2"><h2 className="font-semibold">Diagnostics</h2>
           <p className="text-sm">Workspace: <span className="font-mono break-all">{workspace || 'Not open'}</span></p>
           <p className="text-sm">Backend: {error ? 'Connection/scan error' : result ? 'Scan result received' : 'Not checked'}</p>

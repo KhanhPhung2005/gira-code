@@ -128,7 +128,10 @@ def main():
               f'{len(health_report.get("files", []))} scored, {health_report.get("hotspots")} hotspots')
         status, ml = api(route + '/ml-ranking')
         check('experimental ML ranking', status == 200 and ml.get('official') is False, ml.get('status', str(status)))
-        check('no risk_score anywhere', 'risk_score' not in json.dumps([result, priority, health_report, ml]))
+        status, security = api(route + '/security')
+        check('security warnings (Bandit)', status == 200 and security.get('policy') == 'bandit-v1' and security.get('files_scanned', 0) > 0,
+              f"{security.get('summary')} in {security.get('files_scanned')} files")
+        check('no risk_score anywhere', 'risk_score' not in json.dumps([result, priority, health_report, ml, security]))
     finally:
         backend.terminate()
         try:

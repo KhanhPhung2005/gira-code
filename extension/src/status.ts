@@ -79,7 +79,7 @@ export class GiraStatusBar implements vscode.Disposable {
           this.backend.tooltip = `GIRA backend ready at ${endpoint}`;
         } else {
           this.backend.text = '$(warning) BE: Wrong version';
-          this.backend.tooltip = 'Health check is not from the current backend.sprint2_api';
+          this.backend.tooltip = 'The service on this port is not the GIRA backend';
         }
       } else {
         this.backend.text = '$(warning) BE: Bad response';

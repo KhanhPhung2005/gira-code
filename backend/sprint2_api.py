@@ -6,6 +6,9 @@ import io
 import os
 from pathlib import Path
 import secrets
+import sys
+import threading
+import time
 import tokenize
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
@@ -261,6 +264,39 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                     full_commit_hash=payload['full_commit_hash'], path=path,
                     complexity_threshold=complexity_threshold, items=items)
 
+    def read_blobs(blob_ids):
+        """blob id -> raw bytes, with one `git cat-file --batch` instead of one Git process per file."""
+        blobs = {}
+        if not blob_ids:
+            return blobs
+        try:
+            out = GitReader(repository, config).run(
+                'cat-file', '--batch', stdin=''.join(f"{blob}\n" for blob in blob_ids).encode('ascii'),
+                max_bytes=256 * 1024 * 1024)
+            pos = 0
+            while pos < len(out):
+                end = out.index(b'\n', pos)
+                header = out[pos:end].split()
+                pos = end + 1
+                if len(header) == 3 and header[1] == b'blob':
+                    size = int(header[2])
+                    blobs[header[0].decode('ascii')] = out[pos:pos + size]
+                    pos += size + 1
+        except (ExtractionError, ValueError):
+            blobs = {}
+        return blobs
+
+    def pinned_blobs(report):
+        """path -> raw bytes of each readable pinned Python blob (None when skipped, missing or too large)."""
+        wanted = [f for f in report['files'] if f.get('function_analysis_status') != 'skipped' and f.get('blob_id')]
+        blobs = read_blobs([f['blob_id'] for f in wanted])
+        result = {file['path']: None for file in report['files']}
+        for file in wanted:
+            raw = blobs.get(file['blob_id'])
+            if raw is not None and len(raw) <= config.max_blob_bytes:
+                result[file['path']] = raw
+        return result
+
     health_cache = {}  # scan_id -> payload; a completed scan is immutable, so its health never changes
 
     @app.get('/api/v1/scans/{scan_id}/code-health')
@@ -279,30 +315,12 @@ def create_app(repository: Path, token: str, database: Path | None = None,
         if scan_id in health_cache:
             return health_cache[scan_id]
         sources = {file['path']: None for file in report['files']}
-        wanted = [f for f in report['files'] if f.get('function_analysis_status') != 'skipped' and f.get('blob_id')]
-        blobs = {}
-        try:  # one `git cat-file --batch` for every pinned blob instead of two Git processes per file
-            out = GitReader(repository, config).run(
-                'cat-file', '--batch', stdin=''.join(f"{f['blob_id']}\n" for f in wanted).encode('ascii'),
-                max_bytes=256 * 1024 * 1024)
-            pos = 0
-            while pos < len(out):
-                end = out.index(b'\n', pos)
-                header = out[pos:end].split()
-                pos = end + 1
-                if len(header) == 3 and header[1] == b'blob':
-                    size = int(header[2])
-                    blobs[header[0].decode('ascii')] = out[pos:pos + size]
-                    pos += size + 1
-        except (ExtractionError, ValueError):
-            blobs = {}
-        for file in wanted:
-            raw = blobs.get(file['blob_id'])
-            if raw is None or len(raw) > config.max_blob_bytes:
+        for path, raw in pinned_blobs(report).items():
+            if raw is None:
                 continue
             try:
                 encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
-                sources[file['path']] = raw.decode(encoding)
+                sources[path] = raw.decode(encoding)
             except (UnicodeError, SyntaxError, ValueError, LookupError):
                 continue
         try:
@@ -314,6 +332,63 @@ def create_app(repository: Path, token: str, database: Path | None = None,
         if len(health_cache) >= 8:
             health_cache.pop(next(iter(health_cache)))
         health_cache[scan_id] = payload
+        return payload
+
+    security_cache = {}  # scan_id -> payload; Bandit and the secret scan run once per completed scan
+
+    def commit_files(sha):
+        """(path, size, raw bytes or None) for every regular file of the commit; large and binary files are not read."""
+        from backend.secret_scan import MAX_FILE_BYTES, skipped
+        listing = GitReader(repository, config).run('ls-tree', '-r', '-z', '--long', '--full-tree', sha,
+                                                    max_bytes=64 * 1024 * 1024)
+        entries = []
+        for record in listing.split(b'\0'):
+            if not record:
+                continue
+            meta, _, raw_path = record.partition(b'\t')
+            parts = meta.split()
+            if len(parts) != 4 or parts[1] != b'blob' or parts[0] == b'120000' or not parts[3].isdigit():
+                continue  # submodules, symbolic links
+            entries.append((os.fsdecode(raw_path).replace('\\', '/'), int(parts[3]), parts[2].decode('ascii')))
+            if len(entries) >= 50000:
+                break
+        wanted, budget = [], 64 * 1024 * 1024
+        for path, size, blob in entries:
+            if skipped(path, size) is None and size <= budget:
+                wanted.append(blob)
+                budget -= size
+        blobs = read_blobs(wanted)
+        return [(path, size, blobs.get(blob)) for path, size, blob in entries]
+
+    @app.get('/api/v1/scans/{scan_id}/security')
+    def security_route(scan_id: str):
+        """Advisory security warnings from Bandit for the pinned Python files; not part of any ranking."""
+        from backend.secret_scan import secret_scan
+        from backend.security_scan import POLICY, STATUS, SecurityScanError, security_scan
+        row = store.get(scan_id, repository_id)
+        if row is None:
+            return fail('SCAN_NOT_FOUND', 'The scan does not exist for this repository.', 404)
+        if row['status']['status'] != 'completed':
+            return fail('RESULT_NOT_READY', 'This scan has no completed report.', 409)
+        report = row['result']
+        if report['extractor_version'] != EXTRACTOR_VERSION:
+            return fail('RESCAN_REQUIRED', 'Run a new scan to check security with the current contract.', 409)
+        if scan_id in security_cache:
+            return security_cache[scan_id]
+        try:
+            result = dict(security_scan(pinned_blobs(report)), error=None)
+        except SecurityScanError as exc:
+            result = dict(status=STATUS, policy=POLICY, tool=dict(name='bandit', version=None), files_scanned=0,
+                          summary=dict(high=0, medium=0, low=0), total=0, truncated=False, items=[], unavailable_files=[],
+                          error=dict(code=exc.code, message=str(exc)))
+        try:
+            secrets = secret_scan(commit_files(report['full_commit_hash']))
+        except ExtractionError:
+            return fail('SECURITY_FAILED', 'The files of the scanned commit could not be read.', 500)
+        payload = dict(scan_id=scan_id, full_commit_hash=report['full_commit_hash'], **result, secrets=secrets)
+        if len(security_cache) >= 8:
+            security_cache.pop(next(iter(security_cache)))
+        security_cache[scan_id] = payload
         return payload
 
     if pilot_scorer is not None:
@@ -350,6 +425,32 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     return app
 
 
+def watch_parent(server, stream=None, grace_seconds=10.0, hard_exit=os._exit):
+    """Stop `server` when the process that started us goes away (CK-043).
+
+    The VS Code extension starts the backend with a pipe on stdin and never writes to it. When the extension host ends
+    in any way (normal close, crash, Task Manager kill), the OS closes its end of the pipe and a read here returns EOF.
+    Then the server is asked to stop; if a running scan keeps it busy for longer than `grace_seconds`, the process exits
+    anyway. That is safe: SQLite commits are atomic and `recover_interrupted` marks the unfinished scan on the next start.
+    """
+    stream = stream if stream is not None else sys.stdin.buffer
+
+    def run():
+        try:
+            while stream.read(4096):
+                pass
+        except (OSError, ValueError):
+            pass  # a broken or closed pipe means the same thing as EOF
+        server.should_exit = True
+        if grace_seconds is not None:
+            time.sleep(grace_seconds)
+            hard_exit(0)
+
+    thread = threading.Thread(target=run, name='gira-parent-watch', daemon=True)
+    thread.start()
+    return thread
+
+
 def main():
     import uvicorn
     parser = argparse.ArgumentParser(description='GIRA Sprint 2 service (v1 plus transitional v2 compatibility)')
@@ -357,6 +458,9 @@ def main():
     parser.add_argument('--database', type=Path)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--exit-with-parent', action='store_true',
+                        help='Stop when stdin closes, i.e. when the process that started the service (the VS Code '
+                             'extension) ends. Leave off when running the service by hand in a terminal.')
     parser.add_argument('--pilot-model', type=Path,
                         help='Explicit path to a trusted local pilot .joblib artifact')
     parser.add_argument('--defect-probability', choices=('off', 'on'), default='on',
@@ -365,7 +469,10 @@ def main():
     config = ExtractionConfig.model_validate_json(args.config.read_text(encoding='utf-8')) if args.config else ExtractionConfig()
     app = create_app(args.repository, persistent_session_token(args.repository), args.database,
                      config, args.pilot_model, probability_mode=args.defect_probability)
-    uvicorn.run(app, host='127.0.0.1', port=args.port)
+    server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=args.port))
+    if args.exit_with_parent:
+        watch_parent(server)
+    server.run()
 
 
 if __name__ == '__main__':

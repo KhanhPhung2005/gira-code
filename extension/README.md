@@ -7,6 +7,8 @@ GIRA reads the Git history and the source code of a Python repository and tells 
 - **File ranking.** Every Python file is ranked by how much it has changed (churn) within the repository. The top 20% are marked for review first.
 - **Code Health and hotspots.** Each file gets a score from 1 (poor) to 10 (good) from simple, published rules: complex functions (McCabe complexity of 10 or more), long functions, deep nesting, many parameters, large files and many complex functions. Every deduction shows its rule, value, function and line. A **hotspot** is a file that is among the 20% most-changed files and has Code Health below 8.
 - **Code warnings** in the editor and the Problems panel: syntax errors, very complex functions, unreachable code and nested tests.
+- **Leaked secrets.** Every file of the commit (code, `.env`, YAML, JSON…) is checked for API keys of known providers (OpenAI, Anthropic, AWS, GitHub, Google, Stripe, Slack, Hugging Face), private keys, database URLs with a password, secrets in committed `.env` files and random-looking strings assigned to names such as `api_key` or `client_secret`. The secret itself is never shown or sent: you see the file, the line, the kind of key and its length. Findings appear in the **Security** tab and the Problems panel. Mark a line that is not a secret with `pragma: allowlist secret`.
+- **Security warnings** from [Bandit](https://bandit.readthedocs.io/): common insecure patterns such as `eval`, `shell=True`, `pickle`, weak hashes, hard-coded passwords or requests without a timeout, with severity, CWE and a link to the rule. They appear in a **Security** tab of the dashboard and, from medium severity up, in the editor and the Problems panel. Bandit only reads the code; each warning is a possible problem to check, not a confirmed vulnerability.
 - **Function priority** by complexity, with editor highlights and hover text.
 - **Dashboard** inside VS Code with ordering by churn, hotspots or review tiers, and **CSV export**.
 - **Optional, experimental extras:** a machine-learning ranking (rank_v6), and a 90-day defect probability once repository maintainers confirm which commits fixed bugs.
@@ -35,6 +37,8 @@ GIRA was tested on repositories it had never seen. Reviewing the **top 20%** of 
 Please read the results as review priorities, not as proof of bugs:
 
 - Most files in the top 20% will not have a bug; the ranking only tells you where to look first.
+- The secret check matches known key formats and random-looking values; fake keys in tests can match, and a secret in an unknown format can be missed. It checks the scanned commit only: a key deleted later is still in the Git history and must be revoked.
+- Security warnings come from Bandit's rules. They can include false positives, and they do not cover logic bugs or vulnerable dependencies. They are not used in the ranking.
 - Code Health is a rule-based score. It follows the scale used in industry research, but it has not been validated against defects.
 - The machine-learning ranking did not beat the simple churn ranking in testing, so it is shown as **experimental** and is never the default.
 - The defect probability is shown only as a **rough estimate** with its interval.
@@ -42,7 +46,7 @@ Please read the results as review priorities, not as proof of bugs:
 ## Privacy and security
 
 - The local service listens only on `127.0.0.1` and requires a random session token that GIRA keeps in VS Code's secret storage.
-- GIRA reads your code as data; it never runs your project's code, tests or build scripts.
+- GIRA reads your code as data; it never runs your project's code, tests or build scripts. The security check (Bandit) also runs locally and only parses the code.
 - No source code leaves your machine. Network access is used only to install GIRA's Python packages, to clone a public repository when you scan a GitHub URL, and to check your GitHub permission when you label bug-fix commits (you sign in to GitHub through VS Code; the token is not stored by GIRA).
 
 ## Commands
@@ -66,6 +70,9 @@ Please read the results as review priorities, not as proof of bugs:
 | `gira.revision` | `HEAD` | Commit or branch to analyze |
 | `gira.complexityWarningThreshold` | `15` | Complexity at which a function gets a warning |
 | `gira.annotations.enabled` | `true` | Show highlights in the editor |
+| `gira.security.enabled` | `true` | Check for leaked secrets and run Bandit after each scan |
+| `gira.security.editorMinSeverity` | `medium` | Lowest severity shown in the editor and Problems panel (`high`, `medium`, `low`) |
+| `gira.security.includeTestFiles` | `false` | Also show security warnings and secrets found in test files |
 | `gira.serviceUrl` | `http://127.0.0.1:8765` | Address of the local service (loopback only) |
 | `gira.requestTimeoutMs` / `gira.scanTimeoutMs` | `10000` / `120000` | Time limits |
 
