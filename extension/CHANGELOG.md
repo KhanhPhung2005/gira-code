@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.3 (2026-12-10)
+- AI fix suggestions without your own key: when no DeepSeek key is saved, GIRA can use the free GIRA AI service set in `gira.ai.proxyUrl` (a small server run by the GIRA team that holds the team's DeepSeek key). It allows 20 suggestions per VS Code install per day; the panel shows how many are left, and when they run out GIRA offers to save your own key. The confirmation names the service before anything is sent. With your own key GIRA still calls DeepSeek directly.
+
 ## 0.5.2 (2026-12-07)
 - The Analysis report opens in a short view for one role: Tech lead / PM (key numbers, code health bar, the 10 files to review first), Developer (files to refactor and what lowers their health, complex functions with Open and AI suggest, security problems to fix) or QA / Tester (files to test first, functions with their minimum number of test cases). "All data" keeps every column; the long explanations moved into "How to read these rankings".
 - Export CSV now saves the view you are in, with plain column names and a short header (repository, commit, how to read it): a file list for a tech lead, functions and problems for a developer, files and test cases for QA. "All data" exports the previous full CSV.

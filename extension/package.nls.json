@@ -24,5 +24,6 @@
   "command.setDeepSeekApiKey": "Set DeepSeek API Key",
   "command.clearDeepSeekApiKey": "Remove DeepSeek API Key",
   "config.aiCodeLens": "Show a 'GIRA AI: suggest fixes' CodeLens on functions GIRA rates poorly (complexity at or above the threshold, or top 10% most complex). Clicking it sends the function's source and GIRA scores to DeepSeek after you confirm.",
-  "config.aiRequestTimeoutMs": "How long to wait for AI fix suggestions (ms)."
+  "config.aiRequestTimeoutMs": "How long to wait for AI fix suggestions (ms).",
+  "config.aiProxyUrl": "Address (https) of the free GIRA AI service used when you have not saved your own DeepSeek API key. It forwards the function to DeepSeek with the team's key and allows a limited number of suggestions per day. Leave empty to always use your own key."
 }
