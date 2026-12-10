@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, Bug, Download, FileCode2, KeyRound, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import { InspectorSetup, type RepositoryState } from './InspectorSetup';
+import { RoleTabs, RoleView, type Role } from './components/RoleViews';
 import { type FilePriority, FUNCTION_TOP, functionPriorityText, reasonSummary, reviewTier, reviewTierText, warningText, healthFindingText, type CodeHealth } from './explain';
 
 type FileRow = {
@@ -73,7 +74,7 @@ type LabelMessage =
   | { command: 'labelError'; commit: string; message: string }
   | { command: 'defectProbability'; scanId: string; probability: Probability }
   | { command: 'defectProbabilityError'; scanId: string; code: string; message: string; details: Record<string, unknown> };
-type Host = { postMessage(message: unknown): void };
+type Host = { postMessage(message: unknown): void; getState?(): unknown; setState?(state: unknown): void };
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
 declare global { interface Window { acquireVsCodeApi?: () => Host } }
 const host = window.acquireVsCodeApi?.();
@@ -106,6 +107,12 @@ export function ConnectedApp() {
   const [exportStatus, setExportStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [minLevel, setMinLevel] = useState<SecurityLevel>('medium');  // Low is mostly noise (assert, imports)
   const [showTests, setShowTests] = useState(false);
+  // The report opens in the view chosen last time (kept in the webview state); the overview for a tech lead by default.
+  const [role, setRoleState] = useState<Role>(() => {
+    const saved = (host?.getState?.() as { role?: Role } | undefined)?.role;
+    return saved && ['lead', 'dev', 'qa', 'all'].includes(saved) ? saved : 'lead';
+  });
+  const setRole = (value: Role) => { setRoleState(value); host?.setState?.({ ...(host.getState?.() as object | undefined ?? {}), role: value }); };
 
   useEffect(() => {
     const receive = (event: MessageEvent<HostMessage>) => {
@@ -245,7 +252,7 @@ export function ConnectedApp() {
           <span className="bg-[#087dcc] px-2 py-1 font-bold uppercase tracking-wider text-white">◎ GIRA DEFECT INTELLIGENCE</span>
           <span className={repository?.status === 'ready' ? 'text-emerald-400' : 'text-amber-300'}
             title={`Local backend at ${repository?.endpoint ?? 'http://127.0.0.1:8765'}`}>
-            GIRA {repository?.status === 'ready' ? '✓ Connected' : repository?.status === 'missing_token' ? '● Token needed' : '● Not connected'}
+            GIRA {repository?.status === 'ready' ? '✓ Connected' : repository?.status === 'missing_token' || repository?.status === 'token_invalid' ? '● Token not accepted' : '● Not connected'}
           </span>
           <span className="ml-auto text-slate-500">Git snapshot · Python AST</span>
         </header>
@@ -266,26 +273,39 @@ export function ConnectedApp() {
           {!scanning && <button className="btn-secondary" onClick={() => setTab('setup')}>{'Back to Setup'}</button>}
         </section>}
         {tab === 'report' && (result ? <>
-          <section className="gira-card space-y-3">
-            <div className="flex items-center justify-between gap-2"><h2 className="font-semibold text-lg">{'Analysis result'}</h2>
-              <div className="flex gap-2"><button className="btn-secondary text-xs" onClick={() => { setExportStatus({ ok: true, text: 'Opening the save dialog…' }); host?.postMessage({ command: 'exportCsv' }); }}><Download className="w-3 h-3" /> {'Export CSV'}</button>
-              {!result.demo && <button className="btn-secondary text-xs" onClick={() => host?.postMessage({ command: 'codeWarnings' })}><AlertTriangle className="w-3 h-3" /> {'Code warnings (VS Code)'}</button>}
+          <section className="gira-card space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div><h2 className="font-semibold text-lg">{'Analysis result'} {result.demo && <span className="badge badge-yellow align-middle">SAMPLE DATA</span>}</h2>
+                <p className="text-[11px] text-slate-400">{`Commit ${result.full_commit_hash.slice(0, 12)} · ${result.revision} · ${files.length} files · ${functions.length} functions`}
+                  {result.snapshot_timestamp ? ` · ${new Date(result.snapshot_timestamp * 1000).toLocaleDateString('en-US')}` : ''}</p></div>
+              <div className="flex gap-2"><button className="btn-secondary text-xs" title={role === 'all' ? 'Every column, for traceability' : 'Only the columns this view needs'}
+                onClick={() => { setExportStatus({ ok: true, text: 'Opening the save dialog…' }); host?.postMessage({ command: 'exportCsv', role: role === 'all' ? 'full' : role }); }}>
+                <Download className="w-3 h-3" /> {role === 'all' ? 'Export CSV (all data)' : 'Export CSV (this view)'}</button>
+              {!result.demo && <button className="btn-secondary text-xs" onClick={() => host?.postMessage({ command: 'codeWarnings' })}><AlertTriangle className="w-3 h-3" /> {'Code warnings'}</button>}
               <button className="btn-secondary text-xs" onClick={() => setTab('setup')}><RefreshCw className="w-3 h-3" /> {'Rescan'}</button></div></div>
             {exportStatus && <p className={`text-xs break-all ${exportStatus.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{exportStatus.text}</p>}
-            <div className="flex flex-wrap gap-2 text-xs"><span className="badge badge-blue">{result.demo ? 'SAMPLE DATA' : 'REAL GIT'}</span>
+            {(result.history_complete === false || result.warnings.length > 0) && <details className="text-xs">
+              <summary className="cursor-pointer text-amber-300">{`${result.warnings.length + (result.history_complete === false ? 1 : 0)} scan note(s)`}</summary>
+              {result.history_complete === false && <p className="text-amber-200 mt-1">{'Git history is incomplete; some history metrics may be missing.'}</p>}
+              {result.warnings.map((warning, index) => <p key={index} className="text-amber-200 flex gap-2 mt-1"><AlertTriangle className="w-4 h-4 shrink-0" />{warning.file_path ? `${warning.file_path}: ` : ''}{warning.message}</p>)}
+            </details>}
+            <RoleTabs role={role} onRole={setRole} />
+          </section>
+          {role !== 'all' && <RoleView role={role} data={{ files, functions, priority, ml, health, demo: result.demo, security: security ? security : undefined }}
+            actions={{ inspect, open: openFile, security: () => setTab('security'), all: () => setRole('all'),
+              ai: fn => host?.postMessage({ command: 'aiSuggestions', path: fn.file_path, name: fn.qualified_name, line: fn.start_line }) }} />}
+          {role === 'all' && <>
+          <section className="gira-card space-y-2">
+            <div className="flex flex-wrap gap-2 text-xs">
               {hasPilot && <span className="badge badge-yellow">{'Unvalidated ML pilot'}</span>}
               {priority && <span className="badge badge-blue">{`Review priority (holdout v6): ${priorityCount} files in top 20%`}</span>}
-              {ml && <span className="badge badge-yellow">{`ML ranking available (experimental): ${ml.flagged} files in ML top 20%`}</span>}
+              {ml && <span className="badge badge-yellow">{`ML ranking (experimental): ${ml.flagged} files in ML top 20%`}</span>}
               {health && <span className={health.hotspots ? 'badge badge-yellow' : 'badge badge-blue'}>{`Code health (rule-based): ${health.hotspot_policy ? `${health.hotspots} hotspots` : 'hotspots need full history'}`}</span>}
               {secrets && <button className={leaked ? 'badge badge-red' : 'badge badge-blue'} onClick={() => setTab('security')}>{leaked ? `Leaked secrets: ${leaked}` : 'No leaked secrets found'}</button>}
               {security && <button className={security.summary.high ? 'badge badge-red' : 'badge badge-blue'} onClick={() => setTab('security')}>{`Security (Bandit): ${security.summary.high} high · ${security.summary.medium} medium · ${security.summary.low} low`}</button>}
-              {hasTiers && <span className="badge badge-yellow">{`Review tiers: ${tierCount(1)} files where churn + ML agree · ${tierCount(2)} flagged by one`}</span>}</div>
-            <p className="font-mono text-xs break-all">Commit: {result.full_commit_hash}</p>
-            <p className="text-xs text-slate-400">Revision: {result.revision} · Schema: {result.feature_schema_version ?? 'Git prototype'} · {`${files.length} files · ${functions.length} functions · ${metric(totalChurn)} churn lines`}</p>
-            {result.snapshot_timestamp && <p className="text-xs text-slate-400">Snapshot: {new Date(result.snapshot_timestamp * 1000).toLocaleString('en-US')}</p>}
-            {result.function_analysis && <p className="text-xs text-slate-400">{`Function analysis: ${result.function_analysis.function_analysis_status} · ${result.function_analysis.parsed_files} files parsed · ${result.function_analysis.failed_files} failed · ${result.function_analysis.skipped_files} skipped`}</p>}
-            {result.history_complete === false && <p className="text-xs text-amber-300">{'Git history is incomplete; some history metrics may be missing.'}</p>}
-            {result.warnings.map((warning, index) => <p key={index} className="text-xs text-amber-200 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{warning.file_path ? `${warning.file_path}: ` : ''}{warning.message}</p>)}
+              {hasTiers && <span className="badge badge-yellow">{`Review tiers: ${tierCount(1)} churn + ML agree · ${tierCount(2)} flagged by one`}</span>}</div>
+            <p className="font-mono text-[11px] break-all text-slate-400">{`Commit ${result.full_commit_hash} · schema ${result.feature_schema_version ?? 'Git prototype'} · ${metric(totalChurn)} churn lines`}</p>
+            {result.function_analysis && <p className="text-[11px] text-slate-400">{`Function analysis: ${result.function_analysis.function_analysis_status} · ${result.function_analysis.parsed_files} files parsed · ${result.function_analysis.failed_files} failed · ${result.function_analysis.skipped_files} skipped`}</p>}
           </section>
           <section className="gira-card overflow-x-auto"><h3 className="font-semibold mb-1 flex gap-2"><FileCode2 className="w-4 h-4 text-sky-400" /> {'File review priority'} <span className="badge badge-blue">{'Churn statistics · validated on holdout'}</span></h3>
             {(ml || health) && <div className="flex flex-wrap items-center gap-2 text-xs mb-2"><span className="text-slate-400">{'Order by:'}</span>
@@ -293,11 +313,13 @@ export function ConnectedApp() {
               {ml && <button className={rankingMode === 'ml' ? 'badge badge-yellow' : 'btn-secondary text-xs'} onClick={() => setRankingMode('ml')}>{'ML rank_v6 (experimental)'}</button>}
               {hasTiers && <button className={rankingMode === 'tier' ? 'badge badge-yellow' : 'btn-secondary text-xs'} onClick={() => setRankingMode('tier')}>{'Review tiers (churn + ML)'}</button>}
               {health && <button className={rankingMode === 'hotspot' ? 'badge badge-yellow' : 'btn-secondary text-xs'} onClick={() => setRankingMode('hotspot')}>{'Hotspots (churn + code health)'}</button>}</div>}
+            <details className="mb-2 text-xs"><summary className="cursor-pointer text-slate-400">How to read these rankings</summary>
             {byHotspot && <p className="text-xs text-amber-200 mb-2">{`Code health is a rule-based 1–10 maintainability score (code-health-rules-v1): it starts at 10 and loses points for complex, long or deeply nested functions, many parameters, large files and many complex functions. A hotspot is a file in the official churn top 20% whose health is below 8: it changes often and is hard to maintain, so refactor or review it first. Code health is not a defect probability and was not validated against bug fixes; it replaces no official ranking.`}</p>}
             {byTier && <p className="text-xs text-amber-200 mb-2">{`Review tiers combine the two rankings: Tier 1 = in both the churn top 20% and the ML top 20% (review first), Tier 2 = in only one of them, Tier 3 = in neither; inside a tier files follow the churn order. The tiers are a way to read the two rankings together, not a validated model: they were not tested on a holdout, and churn stays the official order. ${ml!.unscored.length} test/docs/script files have no tier.`}</p>}
             {byMl && <p className="text-xs text-amber-200 mb-2">{`Experimental ML order from the frozen learning-to-rank model rank_v6 (code size, commits in the last year, churn; trained on bug fixes of 20 open-source Python projects). On holdout v6 its top 20% caught ${(ml!.evidence.recall_at_20pct * 100).toFixed(1)}% of later-fixed files versus ${(ml!.evidence.churn_recall_at_20pct * 100).toFixed(1)}% for churn, but the gain is not statistically proven (95% CI ${ml!.evidence.delta_ci95[0] >= 0 ? '+' : ''}${(ml!.evidence.delta_ci95[0] * 100).toFixed(1)} to +${(ml!.evidence.delta_ci95[1] * 100).toFixed(1)} points), so churn stays the official order. ${ml!.unscored.length} test/docs/script files are not ranked by the model.`}</p>}
             <p className="text-xs text-slate-400 mb-3">{'Churn is lines added + deleted in the analyzed history; it is not a defect probability.'}
               {priority && ' The "Review priority" column marks the 20% of files with the highest churn in this repository (evaluated on holdout v6: it caught 58.6% of files with a bug fix within 90 days, versus about 20% at random). It is a suggested order, not a probability.'}</p>
+            </details>
             <table className="gira-table w-full"><thead><tr><th>File</th><th>Added</th><th>Deleted</th><th>Churn</th><th>Commits</th><th>Authors</th><th>LOC</th>{priority && <th>{'Review priority'}</th>}{priority && <th>{'Reasons / warnings'}</th>}{ml && <th>{'ML rank (exp.)'}</th>}{hasTiers && <th>{'Review tier'}</th>}{health && <th>{'Code health'}</th>}{security && <th title="Bandit warnings of medium or high severity">{'Security'}</th>}{byMl && <th>{'ML: main factors'}</th>}{hasPilot && <th>Pilot score</th>}<th>{'Details'}</th></tr></thead>
               <tbody>{rankedFiles.map(file => <tr key={file.path}><td className="font-mono text-xs">{file.path}</td>
                 <td>{metric(file.added_lines)}</td><td>{metric(file.deleted_lines)}</td><td>{metric(file.churn)}</td><td>{metric(file.touching_commits)}</td><td>{metric(file.contributor_count)}</td><td>{metric(file.loc)}</td>
@@ -322,6 +344,7 @@ export function ConnectedApp() {
                 <td><button className="text-sky-300" onClick={() => inspect(fn.file_path)}>Inspect</button></td></tr>)}</tbody></table>
             {!functions.length && <p className="text-xs text-slate-400 mt-3">{'No function analysis results.'}</p>}
           </section>
+          </>}
         </> : <section className="gira-card text-sm text-slate-400">{'No real scan result yet. Open Setup & Scan to start.'}</section>)}
         {tab === 'inspection' && (result ? <div className="space-y-4">
           <section className="gira-card"><h2 className="font-semibold mb-3">Code & Inspection · commit {result.full_commit_hash.slice(0, 12)}</h2>
@@ -430,7 +453,8 @@ export function ConnectedApp() {
           <p className="text-sm">Report schema: {result?.result_schema_version ?? '—'} · Feature schema: {result?.feature_schema_version ?? '—'}</p>
           <p className="text-sm">History: {result ? result.history_complete === false ? 'Incomplete' : 'Complete per report' : '—'}</p>
           {error && <p className="text-sm text-rose-300">{error}</p>}
-          <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'setToken' })}>{'Update session token'}</button>
+          {(repository?.status === 'missing_token' || repository?.status === 'token_invalid' || /token/i.test(error ?? '')) &&
+            <button className="btn-secondary" onClick={() => host?.postMessage({ command: 'setToken' })}>{'Enter session token'}</button>}
         </section>{result?.warnings.map((warning, index) => <section key={index} className="gira-card text-sm"><p className="text-amber-300">{warning.code ?? 'WARNING'} {warning.file_path ? `· ${warning.file_path}` : ''}</p><p>{warning.message}</p>{warning.next_action && <p className="text-slate-400">{warning.next_action}</p>}</section>)}</div>}
       </main>
     </div>

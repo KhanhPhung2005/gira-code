@@ -11,7 +11,6 @@ import {
   Code2, 
   CheckCircle2, 
   Terminal, 
-  ExternalLink,
   BookOpen,
   Info,
   Lock,

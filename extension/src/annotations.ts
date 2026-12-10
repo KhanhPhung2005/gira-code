@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
+import { complexityHint, hintMarkdown } from './hints';
 
 /**
  * PB16 editor annotations. Pure helpers (no `vscode` import) so they can be unit tested.
@@ -55,26 +56,37 @@ export interface AnnotatedFunction {
   raw_complexity: number | null; priority_percentile: number | null; eligibility?: string;
 }
 export interface FilePriority { rank: number; top: boolean }
-export interface LineAnnotation { line: number; endLine: number; label: string; hover: string; emphasis: boolean }
+export interface LineAnnotation {
+  line: number; endLine: number; label: string; hover: string; emphasis: boolean;
+  /** At or above the complexity threshold: the GIRA warning on this line already explains it, so no second hover. */
+  warned?: boolean;
+}
 export interface FileAnnotations { file: LineAnnotation; functions: LineAnnotation[] }
 
 export const HIGH_FUNCTION_PRIORITY = 0.9;
 const n = (value: number | null | undefined) => value == null ? '—' : value.toLocaleString('en-US');
-const pct = (value: number) => `${Math.round(value * 100)}%`;
+
+export interface FileHealthNote { score: number; level: string }
+
+/** Short bullet hover for one function (see hints.ts). */
+export function functionHover(complexity: number | null, threshold: number, priority?: FilePriority, health?: FileHealthNote): string {
+  return hintMarkdown(complexityHint(complexity, threshold, { changesOften: priority?.top, health: health?.score, healthLevel: health?.level }));
+}
 
 /** Labels and hover text for one scanned file. Lines are 0-based. */
 export function buildAnnotations(file: AnnotatedFile, functions: AnnotatedFunction[], priority: FilePriority | undefined,
-  totalFiles: number, commit: string): FileAnnotations {
-  const short = commit.slice(0, 12);
+  totalFiles: number, commit: string, options: { health?: FileHealthNote; threshold?: number } = {}): FileAnnotations {
+  const threshold = options.threshold ?? 15;
   const rankText = priority ? `#${priority.rank}/${totalFiles}${priority.top ? ' · Top 20%, review first' : ''}` : 'not ranked';
-  const missing = Object.entries(file.missing_flags ?? {}).filter(([name]) => ['churn', 'touching_commits', 'recency_days'].includes(name));
-  const fileHover = [
-    `**GIRA · ${file.path}** (commit \`${short}\`)`,
-    '',
-    `- File review priority: ${rankText} (ordered by churn within the repository, not a defect probability)`,
-    `- Churn ${n(file.churn)} lines · ${n(file.touching_commits)} commits · ${n(file.contributor_count)} authors`,
-    ...missing.map(([name, reason]) => `- ⚠ Missing ${name}: ${reason}`),
-  ].join('\n');
+  const missing = Object.keys(file.missing_flags ?? {}).some(name => ['churn', 'touching_commits', 'recency_days'].includes(name));
+  const fileHover = hintMarkdown({
+    title: priority ? `File review rank: #${priority.rank} of ${totalFiles}` : 'File not ranked',
+    bullets: [
+      priority?.top ? 'Changes often: review it first.' : '',
+      options.health ? `Code health ${options.health.score.toFixed(1)}/10${options.health.level !== 'healthy' ? ' (low)' : ''}.` : '',
+      missing ? `Some Git history is missing (scanned commit ${commit.slice(0, 12)}).` : '',
+    ].filter(Boolean),
+  });
   const fileLabel = `GIRA ${rankText} · churn ${n(file.churn)}`;
   const items = functions
     .filter(fn => fn.file_path === file.path && fn.start_line >= 1)
@@ -82,17 +94,11 @@ export function buildAnnotations(file: AnnotatedFile, functions: AnnotatedFuncti
     .map(fn => {
       const p = fn.priority_percentile;
       const high = p != null && p >= HIGH_FUNCTION_PRIORITY;
-      const position = p == null ? '' : ` · as complex as or more than ${pct(p)} of functions in the scan`;
       return {
         line: fn.start_line - 1, endLine: Math.max(fn.start_line, fn.end_line) - 1, emphasis: high,
         label: fn.raw_complexity == null ? 'GIRA: complexity not measured' : `GIRA: complexity ${fn.raw_complexity}${high ? ' · top 10% of functions' : ''}`,
-        hover: [
-          `**GIRA · ${fn.qualified_name}** (lines ${fn.start_line}–${fn.end_line})`,
-          '',
-          `- Complexity (decision points + 1): ${n(fn.raw_complexity)}${position}`,
-          '- Rule `function-complexity-percentile-v1`: ordered by complexity; **not an ML prediction** and not a defect probability.',
-          `- Containing file: ${rankText}`,
-        ].join('\n'),
+        hover: functionHover(fn.raw_complexity, threshold, priority, options.health),
+        warned: fn.raw_complexity != null && fn.raw_complexity >= threshold,
       };
     });
   return { file: { line: 0, endLine: 0, label: fileLabel, hover: fileHover, emphasis: !!priority?.top }, functions: items };

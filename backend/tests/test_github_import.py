@@ -1,5 +1,4 @@
 import shutil
-from pathlib import Path
 import subprocess
 import pytest
 from fastapi.testclient import TestClient

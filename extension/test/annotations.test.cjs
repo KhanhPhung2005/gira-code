@@ -63,12 +63,21 @@ test('annotations separate file rank from rule-based function priority', () => {
   assert.equal(out.file.line, 0);
   assert.equal(out.file.emphasis, true);
   assert.match(out.file.label, /#2\/41 · Top 20%/);
-  assert.match(out.file.hover, /not a defect probability/);
-  assert.match(out.file.hover, /Missing recency_days: NON_MONOTONIC_FILE_HISTORY/);
+  assert.equal(out.file.hover, '**File review rank: #2 of 41**\n\n- Changes often: review it first.\n- Some Git history is missing (scanned commit aaaaaaaaaaaa).');
   assert.deepEqual(out.functions.map(f => [f.line, f.emphasis]), [[1, false], [9, true]]);
   assert.match(out.functions[1].label, /complexity 12 · top 10% of functions/);
-  assert.match(out.functions[1].hover, /not an ML prediction/);
-  assert.match(out.functions[1].hover, /as complex as or more than 97% of functions in the scan/);
+  assert.equal(out.functions[1].hover, '**Simple function: complexity 12 (limit 15)**\n\n- File: changes often.');
+});
+
+test('function hover is a short title with bullets', () => {
+  const file = { path: 'a.py', churn: 10, touching_commits: 2, contributor_count: 1 };
+  const fns = [{ file_path: 'a.py', qualified_name: 'big', start_line: 1, end_line: 90, raw_complexity: 31, priority_percentile: 1 }];
+  const out = buildAnnotations(file, fns, { rank: 1, top: true }, 87, 'a'.repeat(40), { health: { score: 4.5, level: 'warning' }, threshold: 15 });
+  assert.equal(out.functions[0].hover, '**Complex function: 31 (limit 15)**\n\n- Hard to read and test. Review it and write tests first.\n- This does not mean it has a bug.\n- File: changes often and has low code health (4.5/10).');
+  assert.equal(out.file.hover, '**File review rank: #1 of 87**\n\n- Changes often: review it first.\n- Code health 4.5/10 (low).');
+  const calm = buildAnnotations(file, fns, { rank: 50, top: false }, 87, 'a'.repeat(40), { health: { score: 9, level: 'healthy' }, threshold: 40 });
+  assert.equal(calm.functions[0].hover, '**Simple function: complexity 31 (limit 40)**');
+  assert.equal(buildAnnotations(file, [{ ...fns[0], raw_complexity: null }], undefined, 3, 'a'.repeat(40)).functions[0].hover, '**Complexity not measured**');
 });
 
 test('unranked files and unmeasured functions are labelled honestly', () => {

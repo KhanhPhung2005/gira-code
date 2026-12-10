@@ -15,6 +15,7 @@ from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 from fastapi import BackgroundTasks, Query, Request
 from backend.function_pages import function_page, public_result
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api import create_app as create_legacy_app
 from backend.api_contracts import ReportWarning, ScanAccepted, ScanReused, ScanStatus
@@ -22,6 +23,15 @@ from backend.extraction import (GitReader, ExtractionError, extract, canonical_h
                                 runtime_metadata, cache_identity, warning)
 from backend.sprint2_contracts import ExtractionConfig, EXTRACTOR_VERSION, FEATURE_SCHEMA, Sprint2Request, Sprint2Report
 from backend.storage import ScanStore, database_owner, outside_repository
+
+
+class AiSuggestionRequest(BaseModel):
+    """One function of a completed scan, identified the same way the function pages identify it."""
+    model_config = ConfigDict(extra='forbid')
+    path: str = Field(min_length=1, max_length=4096)
+    qualified_name: str = Field(min_length=1, max_length=1024)
+    start_line: int = Field(ge=1)
+    complexity_threshold: int = Field(default=15, ge=1, le=1000)
 
 
 def repository_identity(repository):
@@ -390,6 +400,55 @@ def create_app(repository: Path, token: str, database: Path | None = None,
             security_cache.pop(next(iter(security_cache)))
         security_cache[scan_id] = payload
         return payload
+
+    @app.post('/api/v1/scans/{scan_id}/ai-suggestions')
+    def ai_suggestions_route(scan_id: str, body: AiSuggestionRequest, request: Request):
+        """Short refactoring suggestions from DeepSeek for one scanned function; advisory, never part of a score."""
+        from backend import ai_suggestions as ai
+        from backend.code_findings import code_findings
+        from backend.code_health import file_health
+        from backend.review_priority import ReviewPriorityError, review_priority
+
+        def ai_fail(exc):
+            return JSONResponse(status_code=exc.status_code, content={'error': dict(
+                code=exc.code, message=str(exc), request_id=str(uuid4()), retryable=exc.retryable, details={})})
+
+        payload = source(scan_id, body.path)
+        if not isinstance(payload, dict):
+            return payload
+        report = store.get(scan_id, repository_id)['result']
+        file = next(item for item in report['files'] if item['path'] == body.path)
+        function = next((fn for fn in file['functions'] if fn['qualified_name'] == body.qualified_name
+                         and fn['start_line'] == body.start_line), None)
+        if function is None:
+            return fail('FUNCTION_NOT_IN_SCAN', 'The function is not in this completed scan. Scan again and retry.', 404)
+        try:
+            health = file_health(payload['content'], file['functions'], file.get('executable_loc'), body.path)
+        except (RecursionError, ValueError, MemoryError):
+            health = None
+        try:
+            ranks = review_priority(report)['files']
+            entry = next((item for item in ranks if item['path'] == body.path), None)
+            priority = None if entry is None else dict(rank=entry['rank'], total=len(ranks), top=entry['priority'] == 'top')
+        except ReviewPriorityError:
+            priority = None
+        try:
+            inside = [item for item in code_findings(payload['content'], [], body.complexity_threshold, body.path)
+                      if item['start_line'] >= function['start_line'] and item['end_line'] <= function['end_line']]
+        except (RecursionError, ValueError, MemoryError):
+            inside = []
+        facts = ai.assessment(function, body.complexity_threshold, health, priority, inside)
+        try:
+            key = ai.resolve_api_key(request.headers.get('x-gira-ai-key'))
+            text, truncated = ai.function_source(payload['content'], function['start_line'], function['end_line'])
+            suggestions, model, usage, cut = ai.request_suggestions(ai.build_messages(body.path, facts, text, truncated), key)
+        except ai.AiSuggestionError as exc:
+            return ai_fail(exc)
+        return dict(policy=ai.POLICY, status=ai.STATUS, scan_id=scan_id, full_commit_hash=report['full_commit_hash'],
+                    path=body.path, qualified_name=function['qualified_name'], start_line=function['start_line'],
+                    end_line=function['end_line'], model=model, assessment=facts, suggestions=suggestions,
+                    items=ai.structure_suggestions(suggestions, function['start_line'], function['end_line']),
+                    source_truncated=truncated, answer_truncated=cut, usage=usage)
 
     if pilot_scorer is not None:
         @app.get('/api/v1/scans/{scan_id}/pilot-scores')

@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { fetchCandidates, fetchProbability, labelMessage, putLabel } from './labels';
 import { buildCsv, csvFileName, type CsvInput } from './csv';
+import { buildRoleCsv, roleCsvFileName, ROLE_TITLES, type CsvRole, type RoleCsvInput } from './roleCsv';
 
 /** Hosts the 0.2 dashboard. API calls and the session token stay in the extension host. */
 export class DashboardPanel {
@@ -73,8 +74,14 @@ export class DashboardPanel {
           break;
         }
         case 'exportCsv':
-          await this.exportCsv();
+          await this.exportCsv(['lead', 'dev', 'qa', 'full'].includes(message.role) ? message.role as CsvRole : undefined);
           break;
+        case 'aiSuggestions': {
+          const report = this.lastResult as { demo?: boolean; functions?: Array<{ file_path: string; qualified_name: string; start_line: number }> } | undefined;
+          const fn = report?.functions?.find(f => f.file_path === message.path && f.qualified_name === message.name && f.start_line === message.line);
+          if (fn && !report?.demo) { await vscode.commands.executeCommand('gira.aiSuggestions', fn); }
+          break;
+        }
         case 'bugfixCandidates': {
           const access = this.sourceAccess;
           if (!access) { this.post({ command: 'labelsError', message: 'Scan a real repository before labeling.' }); return; }
@@ -140,22 +147,31 @@ export class DashboardPanel {
     });
   }
 
-  /** PB11: save the last result as CSV via the native Save dialog (outside the repo by default). */
-  async exportCsv(): Promise<void> {
-    const result = this.lastResult as (CsvInput & { workspace_path?: string }) | undefined;
+  /** PB11: save the last result as CSV via the native Save dialog (outside the repo by default). Asks for the role when not given. */
+  async exportCsv(role?: CsvRole): Promise<void> {
+    const result = this.lastResult as (RoleCsvInput & { workspace_path?: string }) | undefined;
     if (!result || !Array.isArray(result.files) || typeof result.full_commit_hash !== 'string') {
       this.post({ command: 'exportError', message: 'There is no scan result to export.' });
       return;
     }
     const repository = this.scannedRoot ? path.basename(this.scannedRoot.fsPath)
       : (result.workspace_path ?? '').replace(/\/+$/, '').split('/').pop() ?? 'repo';
+    if (!role) {
+      const pick = await vscode.window.showQuickPick((Object.keys(ROLE_TITLES) as CsvRole[]).map(key => ({ label: ROLE_TITLES[key], role: key })),
+        { title: 'GIRA: Export CSV for…' });
+      if (!pick) { this.post({ command: 'exportCancelled' }); return; }
+      role = pick.role;
+    }
+    const chosen = role;
     const target = await vscode.window.showSaveDialog({
-      title: 'GIRA: Export CSV report', saveLabel: 'Save CSV', filters: { CSV: ['csv'] },
-      defaultUri: vscode.Uri.file(path.join(os.homedir(), csvFileName(repository, result.full_commit_hash))),
+      title: `GIRA: Export CSV — ${ROLE_TITLES[chosen]}`, saveLabel: 'Save CSV', filters: { CSV: ['csv'] },
+      defaultUri: vscode.Uri.file(path.join(os.homedir(), roleCsvFileName(csvFileName(repository, result.full_commit_hash), chosen))),
     });
     if (!target) { this.post({ command: 'exportCancelled' }); return; }
     try {
-      const content = buildCsv(result);
+      const threshold = vscode.workspace.getConfiguration('gira').get<number>('complexityWarningThreshold', 15);
+      const content = chosen === 'full' ? buildCsv(result as CsvInput)
+        : buildRoleCsv(result, chosen, { repository, complexityThreshold: Number.isInteger(threshold) ? threshold : 15 });
       await vscode.workspace.fs.writeFile(target, Buffer.from(content, 'utf8'));
       const rows = content.split('\r\n').length - 2;
       this.post({ command: 'exportDone', path: target.fsPath, rows });

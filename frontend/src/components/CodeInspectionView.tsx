@@ -1,13 +1,8 @@
 import React, { useState } from 'react';
 import { 
   FileCode, 
-  GitCommit, 
-  AlertCircle, 
   Layers, 
-  Eye, 
   ChevronRight, 
-  ExternalLink,
-  Code2,
   Cpu,
   ShieldAlert,
   HelpCircle

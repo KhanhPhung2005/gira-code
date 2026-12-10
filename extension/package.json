@@ -2,7 +2,7 @@
   "name": "gira-git-analysis",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/KhanhPhung2005/gira-code.git", "directory": "extension" },
@@ -21,7 +21,10 @@
       { "command": "gira.setSessionToken", "title": "%command.setSessionToken%", "category": "GIRA" },
       { "command": "gira.exportCsv", "title": "%command.exportCsv%", "category": "GIRA" },
       { "command": "gira.toggleAnnotations", "title": "%command.toggleAnnotations%", "category": "GIRA" },
-      { "command": "gira.restartBackend", "title": "%command.restartBackend%", "category": "GIRA" }
+      { "command": "gira.restartBackend", "title": "%command.restartBackend%", "category": "GIRA" },
+      { "command": "gira.aiSuggestions", "title": "%command.aiSuggestions%", "category": "GIRA" },
+      { "command": "gira.setDeepSeekApiKey", "title": "%command.setDeepSeekApiKey%", "category": "GIRA" },
+      { "command": "gira.clearDeepSeekApiKey", "title": "%command.clearDeepSeekApiKey%", "category": "GIRA" }
     ],
     "viewsContainers": { "activitybar": [
       { "id": "gira-activity-bar", "title": "GIRA Defect Intelligence", "icon": "media/icon.svg" }
@@ -33,6 +36,7 @@
       "title": "GIRA",
       "properties": {
         "gira.complexityWarningThreshold": { "type": "integer", "default": 15, "minimum": 1, "maximum": 1000, "description": "Function complexity threshold for review hints; not a defect probability." },
+        "gira.highlightComplexFunctionBody": { "type": "boolean", "default": true, "description": "Tint the body of a function at or above the complexity threshold (the warning itself stays on the def line)." },
         "gira.apiVersion": { "type": "string", "enum": ["v1", "v2"], "default": "v1", "description": "%config.apiVersion%" },
         "gira.mode": { "type": "string", "enum": ["service", "stub"], "default": "service", "description": "%config.mode%" },
         "gira.backend.autoStart": { "type": "boolean", "default": true, "description": "%config.backendAutoStart%" },
@@ -42,6 +46,8 @@
         "gira.security.enabled": { "type": "boolean", "default": true, "description": "%config.securityEnabled%" },
         "gira.security.editorMinSeverity": { "type": "string", "enum": ["high", "medium", "low"], "default": "medium", "description": "%config.securityMinSeverity%" },
         "gira.security.includeTestFiles": { "type": "boolean", "default": false, "description": "%config.securityTests%" },
+        "gira.ai.codeLens": { "type": "boolean", "default": true, "description": "%config.aiCodeLens%" },
+        "gira.ai.requestTimeoutMs": { "type": "number", "default": 60000, "minimum": 1000, "maximum": 600000, "description": "%config.aiRequestTimeoutMs%" },
         "gira.revision": { "type": "string", "default": "HEAD", "description": "%config.revision%" },
         "gira.requestTimeoutMs": { "type": "number", "default": 10000, "minimum": 100, "maximum": 2147483647, "description": "%config.requestTimeoutMs%" },
         "gira.scanTimeoutMs": { "type": "number", "default": 120000, "minimum": 100, "maximum": 2147483647, "description": "%config.scanTimeoutMs%" },

@@ -65,7 +65,7 @@ test('matching snapshot shows file and function annotations plus hovers', async 
   assert.ok(shown.some(t => /GIRA #1\/1 · Top 20%, review first · churn 50/.test(t)), shown.join(' | '));
   assert.ok(shown.some(t => t === 'GIRA: complexity 2 · top 10% of functions'));
   const hover = await hoverProvider.provideHover(editor.document, { line: 1 });
-  assert.match(hover.contents.value, /function-complexity-percentile-v1/);
+  assert.equal(hover.contents.value, "**Simple function: complexity 2 (limit 15)**\n\n- File: changes often.");
   assert.equal(await hoverProvider.provideHover(editor.document, { line: 3 }), undefined);
   controller.dispose();
 });
