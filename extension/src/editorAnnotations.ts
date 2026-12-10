@@ -1,12 +1,14 @@
 import * as vscode from 'vscode';
 import {
-  AnnotatedFile, AnnotatedFunction, FileAnnotations, FilePriority, SnapshotState,
+  AnnotatedFile, AnnotatedFunction, FileAnnotations, FileHealthNote, FilePriority, SnapshotState,
   buildAnnotations, relativeScanPath, snapshotState, staleMessage,
 } from './annotations';
 
 export interface AnnotationScan {
   root: vscode.Uri; commit: string; files: AnnotatedFile[]; functions: AnnotatedFunction[];
   priority?: Record<string, FilePriority>;
+  /** Code Health per file (code-health-rules-v1), when it was loaded. */
+  health?: Record<string, FileHealthNote>;
 }
 
 /** Decorations + hovers for Python files of the last local scan (PB16). */
@@ -34,7 +36,12 @@ export class AnnotationController implements vscode.Disposable {
       vscode.window.onDidChangeVisibleTextEditors(() => this.refreshVisible()),
       vscode.workspace.onDidChangeTextDocument(event => { this.cache.delete(event.document.uri.toString()); this.refreshDocument(event.document); }),
       vscode.workspace.onDidSaveTextDocument(document => { this.cache.delete(document.uri.toString()); this.refreshDocument(document); }),
-      vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('gira.annotations')) { this.refreshVisible(); } }));
+      vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('gira.annotations') || event.affectsConfiguration('gira.complexityWarningThreshold')) { this.cache.clear(); this.refreshVisible(); } }));
+  }
+
+  private threshold(): number {
+    const value = vscode.workspace.getConfiguration('gira').get<number>('complexityWarningThreshold', 15);
+    return Number.isInteger(value) && value >= 1 && value <= 1000 ? value : 15;
   }
 
   private enabled(): boolean { return vscode.workspace.getConfiguration('gira').get<boolean>('annotations.enabled', true); }
@@ -81,7 +88,8 @@ export class AnnotationController implements vscode.Disposable {
     const state = snapshotState(bytes, file.blob_id, document.isDirty);
     const scan = this.scan!;
     const entry = { version: document.version, state,
-      annotations: state === 'match' ? buildAnnotations(file, scan.functions, scan.priority?.[file.path], scan.files.length, scan.commit) : undefined };
+      annotations: state === 'match' ? buildAnnotations(file, scan.functions, scan.priority?.[file.path], scan.files.length, scan.commit,
+        { health: scan.health?.[file.path], threshold: this.threshold() }) : undefined };
     this.cache.set(key, entry);
     return entry;
   }
@@ -120,7 +128,7 @@ export class AnnotationController implements vscode.Disposable {
       return position.line === 0 ? new vscode.Hover(new vscode.MarkdownString(staleMessage(this.scan!.commit))) : undefined;
     }
     if (!entry.annotations) { return undefined; }
-    const target = entry.annotations.functions.find(f => f.line === position.line)
+    const target = entry.annotations.functions.find(f => f.line === position.line && !f.warned)
       ?? (position.line === 0 ? entry.annotations.file : undefined);
     return target ? new vscode.Hover(new vscode.MarkdownString(target.hover)) : undefined;
   }

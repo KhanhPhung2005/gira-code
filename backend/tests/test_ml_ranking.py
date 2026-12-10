@@ -1,7 +1,6 @@
 """Path A: experimental ML review ranking with the frozen rank_v6 model."""
 import json
 import math
-import os
 
 import pytest
 from fastapi.testclient import TestClient

@@ -36,13 +36,6 @@ RULES = {
 THRESHOLDS = {rule: [{"min": low, "penalty": penalty} for low, penalty in steps] for rule, (_, steps) in RULES.items()}
 
 
-class CodeHealthError(ValueError):
-    def __init__(self, code, message, status_code=409):
-        super().__init__(message)
-        self.code = code
-        self.status_code = status_code
-
-
 def _nesting(statements, depth=0):
     """Deepest control-flow nesting below a function body; nested functions/classes are measured on their own."""
     deepest = depth

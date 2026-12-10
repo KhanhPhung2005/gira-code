@@ -5,10 +5,8 @@ import {
   AlertCircle, 
   RefreshCw, 
   Terminal, 
-  Cpu, 
   CheckCircle2, 
   Activity,
-  Layers
 } from 'lucide-react';
 
 interface DiagnosticsProps {

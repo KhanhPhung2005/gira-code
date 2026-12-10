@@ -1,9 +1,6 @@
 import React from 'react';
 import { 
   Download, 
-  GitBranch, 
-  GitCommit, 
-  Users, 
   FileCode, 
   AlertTriangle, 
   Info, 
@@ -11,7 +8,7 @@ import {
   TrendingUp, 
   Layers
 } from 'lucide-react';
-import { ScanResult, FileMetric } from '../services/api';
+import { ScanResult } from '../services/api';
 
 interface Sprint1ReportProps {
   result: ScanResult;

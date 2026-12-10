@@ -19,5 +19,10 @@
   "config.pythonPath": "Python used to create the backend environment. Empty = auto-detect (py -3 / python3 / python).",
   "config.securityEnabled": "After a scan, check every file of the commit for leaked secrets (API keys, private keys, passwords) and check the Python files for common security problems with Bandit. The code is never run and secret values are never shown. Results are possible problems to review, not confirmed vulnerabilities.",
   "config.securityMinSeverity": "Lowest Bandit severity shown in the editor and the Problems panel.",
-  "config.securityTests": "Also show security warnings and secrets found in test files (tests/, test_*.py, conftest.py)."
+  "config.securityTests": "Also show security warnings and secrets found in test files (tests/, test_*.py, conftest.py).",
+  "command.aiSuggestions": "AI Fix Suggestions for a Function",
+  "command.setDeepSeekApiKey": "Set DeepSeek API Key",
+  "command.clearDeepSeekApiKey": "Remove DeepSeek API Key",
+  "config.aiCodeLens": "Show a 'GIRA AI: suggest fixes' CodeLens on functions GIRA rates poorly (complexity at or above the threshold, or top 10% most complex). Clicking it sends the function's source and GIRA scores to DeepSeek after you confirm.",
+  "config.aiRequestTimeoutMs": "How long to wait for AI fix suggestions (ms)."
 }

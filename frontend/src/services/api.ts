@@ -78,7 +78,6 @@ let sessionToken = "demo-session-token";
 export const setSessionToken = (token: string) => {
   sessionToken = token;
 };
-export const getSessionToken = () => sessionToken;
 
 // Figma standard mock data
 export const FIGMA_MOCK_RESULT: ScanResult = {

@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from backend.tests.test_sprint2 import repo, AUTH
 from backend.sprint2_api import create_app, repository_identity
 from backend.sprint2_contracts import ExtractionConfig
-from backend.static_python import analyze_source
 from backend.function_pages import FunctionPageResponse, ResultManifest
 
 

@@ -8,8 +8,6 @@ import {
   Wifi, 
   WifiOff,
   GitBranch,
-  RefreshCw,
-  Info
 } from 'lucide-react';
 import { ExtensionIntroView } from './components/ExtensionIntroView';
 import { SetupScanView } from './components/SetupScanView';

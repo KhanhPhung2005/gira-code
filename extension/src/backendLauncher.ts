@@ -223,10 +223,12 @@ export class BackendManager {
     log(`Starting backend for ${repository} on ${endpoint}…`);
     this.stderr = [];
     const spawner = this.options.spawner ?? nodeSpawn;
-    const child = spawner(exe, ['-m', 'backend.sprint2_api', '--repository', repository, '--port', port], {
+    const child = spawner(exe, ['-m', 'backend.sprint2_api', '--repository', repository, '--port', port, '--exit-with-parent'], {
       // Run outside the extension folder: on Windows a process's working directory cannot be renamed, so a backend started
       // in the extension folder blocks installing a new version (EPERM). Bytecode caches also go to the storage folder.
-      cwd: this.options.storageDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      // stdin is a pipe we never write to: when the extension host ends, even by a crash or a kill, the OS closes it and
+      // the backend (--exit-with-parent) stops instead of holding the port.
+      cwd: this.options.storageDir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, GIRA_SESSION_TOKEN: token, PYTHONPATH: this.options.backendRoot, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8',
         PYTHONPYCACHEPREFIX: join(this.options.storageDir, 'pycache') },
     });
@@ -239,6 +241,7 @@ export class BackendManager {
         if (keep) { this.stderr.push(line); if (this.stderr.length > 20) { this.stderr.shift(); } }
       }
     };
+    child.stdin?.on('error', () => { /* the backend exited first; nothing to report here */ });
     child.stdout?.on('data', chunk => forward(chunk, false));
     child.stderr?.on('data', chunk => forward(chunk, true));
     child.on('exit', code => { log(`Backend stopped (exit code ${code ?? 'signal'}).`); });

@@ -44,6 +44,8 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
   const parts = root.split(/[\\/]/).filter(Boolean);
   const name = parts.length ? parts[parts.length - 1] : 'No Git root open';
   const ready = repository?.status === 'ready';
+  // The extension creates and stores the session token itself; ask for it only when the backend refuses it.
+  const tokenProblem = repository?.status === 'missing_token' || repository?.status === 'token_invalid';
   const warnings = [...(repository?.warnings ?? []), ...resultWarnings].filter((warning, index, all) =>
     all.findIndex(item => item.code === warning.code && item.file_path === warning.file_path) === index);
 
@@ -107,12 +109,12 @@ export function InspectorSetup({ workspace, revision, onRevision, onScan, onToke
             disabled={scanning || !revision.trim()} onClick={onScan}><span className="inline-flex items-center gap-2"><Play className="h-4 w-4" />{scanning ? 'Scanning…' : 'Scan repository'}</span></button>
           <p className="mt-2 text-[11px] leading-4 text-slate-400">{'The backend reads Git blobs at the selected commit; repository code is never executed.'}</p>
         </section>
-        <section className={card}>
-          <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-sky-400" /><h3 className={heading}>{'Local connection'}</h3></div>
-          <p className="mt-2 leading-5 text-slate-300">{repository?.endpoint ?? 'No backend address'} · {statusText(repository?.status)}</p>
-          <p className="text-slate-400">{'The token is kept in VS Code SecretStorage.'}</p>
-          <button className="mt-3 inline-flex items-center gap-2 text-sky-300" onClick={onToken}><KeyRound className="h-4 w-4" />{'Enter / change session token'}</button>
-        </section>
+        {tokenProblem && <section className={`${card} border-amber-500/50`}>
+          <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-amber-300" /><h3 className={heading}>{'Local connection'}</h3></div>
+          <p className="mt-2 leading-5 text-amber-200">{`The GIRA service at ${repository?.endpoint ?? 'its address'} did not accept the session token.`}</p>
+          <p className="text-slate-400">{'This only happens when you run the service yourself. Enter the token it was started with.'}</p>
+          <button className="mt-3 inline-flex items-center gap-2 text-sky-300" onClick={onToken}><KeyRound className="h-4 w-4" />{'Enter session token'}</button>
+        </section>}
       </div>
     </div>
 

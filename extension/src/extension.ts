@@ -8,6 +8,7 @@ import { GiraSidebarProvider } from './sidebar';
 import { GiraStatusBar } from './status';
 import { AnnotationController } from './editorAnnotations';
 import { CodeWarnings } from './codeWarnings';
+import { AiSuggestions } from './aiSuggestionLens';
 import { fileContexts } from './fileContext';
 import { BackendManager } from './backendLauncher';
 import { findGitRoot, GIT_ROOT_MESSAGES } from './gitRoot';
@@ -25,6 +26,13 @@ export function activate(context: vscode.ExtensionContext): void {
   if (codeWarnings) { context.subscriptions.push(codeWarnings); }
   context.subscriptions.push(vscode.commands.registerCommand('gira.showCodeWarnings', () => codeWarnings?.open()));
   context.subscriptions.push(vscode.commands.registerCommand('gira.openReviewedSource', (file: string, line?: number) => codeWarnings?.open(file, line)));
+  // AI fix suggestions (DeepSeek) for low-scoring functions; test stubs of `vscode` may not provide CodeLens.
+  const ai = typeof vscode.languages?.registerCodeLensProvider === 'function' && typeof vscode.EventEmitter === 'function'
+    ? new AiSuggestions(context.secrets, context.globalState) : undefined;
+  if (ai) { context.subscriptions.push(ai); }
+  context.subscriptions.push(vscode.commands.registerCommand('gira.aiSuggestions', (fn?: Parameters<AiSuggestions['run']>[0]) => ai?.run(fn)));
+  context.subscriptions.push(vscode.commands.registerCommand('gira.setDeepSeekApiKey', () => ai?.setKey()));
+  context.subscriptions.push(vscode.commands.registerCommand('gira.clearDeepSeekApiKey', () => ai?.clearKey()));
 
   let scanning = false;
   let active: AbortController | undefined;
@@ -308,6 +316,7 @@ export function activate(context: vscode.ExtensionContext): void {
       });
       previous = { result, name, stub };
       let reviewPriority: Awaited<ReturnType<typeof fetchReviewPriority>>;
+      let codeHealth: Awaited<ReturnType<typeof fetchCodeHealth>>;
       codeWarnings?.setReport(stub ? undefined : result, stub ? undefined : {
         endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token,
         root: folder ? (repositoryPath === folder.uri.fsPath ? folder.uri : vscode.Uri.file(repositoryPath)) : undefined,
@@ -330,7 +339,7 @@ export function activate(context: vscode.ExtensionContext): void {
           requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
           scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
         }, result.scan_id, result.files.map(file => file.path));
-        const codeHealth = stub ? undefined : await fetchCodeHealth({ endpoint, token, githubSessionId,
+        codeHealth = stub ? undefined : await fetchCodeHealth({ endpoint, token, githubSessionId,
           requestTimeoutMs: config.get<number>('requestTimeoutMs', 10000),
           scanTimeoutMs: config.get<number>('scanTimeoutMs', 120000), pollIntervalMs: 750,
         }, result.scan_id, result.files.map(file => file.path));
@@ -356,8 +365,11 @@ export function activate(context: vscode.ExtensionContext): void {
         panel.reveal();
       }
       // Only a local, real scan maps onto files in this workspace; GitHub URL and stub scans clear annotations.
+      ai?.set(stub ? undefined : { access: { endpoint: githubSessionId ? endpoint + `/github/${githubSessionId}` : endpoint, token, scanId: result.scan_id },
+        commit: result.full_commit_hash, functions: result.functions ?? [], files: result.files,
+        root: !githubUrl && folder ? (repositoryPath === folder.uri.fsPath ? folder.uri : vscode.Uri.file(repositoryPath)) : undefined });
       annotations?.set(!stub && !githubUrl && folder ? { root: folder.uri, commit: result.full_commit_hash,
-        files: result.files, functions: result.functions ?? [], priority: reviewPriority } : undefined);
+        files: result.files, functions: result.functions ?? [], priority: reviewPriority, health: codeHealth?.files } : undefined);
       scanSucceeded = true;
       if (!githubUrl) { void refreshContext(); }
     } catch (error) {

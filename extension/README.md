@@ -27,6 +27,7 @@ GIRA reads the Git history and the source code of a Python repository and tells 
 3. The first start creates a private Python environment for GIRA and installs fixed, tested versions of its packages. This takes about 20–60 seconds; later starts take a few seconds. Progress is shown in **Output → GIRA Backend**.
 4. Click **Scan** (or run **GIRA: Scan**). Choose your local workspace or paste a public GitHub URL such as `https://github.com/pallets/jinja`.
 5. The dashboard opens with the ranked files, Code Health and hotspots.
+6. Optional, AI fix suggestions: run **GIRA: Set DeepSeek API Key** once and paste your DeepSeek API key (it is kept in VS Code's secret storage). Then click **GIRA AI: suggest fixes** above a function that GIRA rates poorly.
 
 GIRA analyzes one commit (by default `HEAD`, setting `gira.revision`). Uncommitted changes are not analyzed; you get a warning instead.
 
@@ -47,7 +48,9 @@ Please read the results as review priorities, not as proof of bugs:
 
 - The local service listens only on `127.0.0.1` and requires a random session token that GIRA keeps in VS Code's secret storage.
 - GIRA reads your code as data; it never runs your project's code, tests or build scripts. The security check (Bandit) also runs locally and only parses the code.
-- No source code leaves your machine. Network access is used only to install GIRA's Python packages, to clone a public repository when you scan a GitHub URL, and to check your GitHub permission when you label bug-fix commits (you sign in to GitHub through VS Code; the token is not stored by GIRA).
+- No source code leaves your machine unless you ask for AI fix suggestions. Network access is used only to install GIRA's Python packages, to clone a public repository when you scan a GitHub URL, and to check your GitHub permission when you label bug-fix commits (you sign in to GitHub through VS Code; the token is not stored by GIRA).
+
+- AI fix suggestions (optional): only when you click **GIRA AI: suggest fixes** or run the command, and only after you confirm, GIRA sends that one function's source and its GIRA scores to DeepSeek (`api.deepseek.com`, model `deepseek-flash`). Save your DeepSeek API key with **GIRA: Set DeepSeek API Key**: it is kept in VS Code's secret storage, sent only to the local GIRA service for each request, and never written to a file, logged or shown by GIRA. If you run the service yourself, it can instead read the key from its `DEEPSEEK_API_KEY` environment variable; a key saved in VS Code takes precedence. The suggestions are advisory and do not change any GIRA score.
 
 ## Commands
 
@@ -59,7 +62,9 @@ Please read the results as review priorities, not as proof of bugs:
 | GIRA: Export CSV Report | Save files, functions and warnings as CSV |
 | GIRA: Toggle Editor Annotations | Show or hide the editor highlights |
 | GIRA: Restart Backend | Restart the local service |
-| GIRA: Set Session Token | Only needed if you run the service yourself |
+| GIRA: Set Session Token | Advanced: only if you run the service yourself. GIRA creates and stores the token on its own otherwise |
+| GIRA: AI Fix Suggestions for a Function | Ask DeepSeek for short refactoring suggestions for a function GIRA rates poorly |
+| GIRA: Set DeepSeek API Key / Remove DeepSeek API Key | Save or remove your DeepSeek key in VS Code's secret storage |
 
 ## Settings
 
@@ -69,10 +74,13 @@ Please read the results as review priorities, not as proof of bugs:
 | `gira.pythonPath` | empty | Python used to create GIRA's environment; empty means auto-detect |
 | `gira.revision` | `HEAD` | Commit or branch to analyze |
 | `gira.complexityWarningThreshold` | `15` | Complexity at which a function gets a warning |
+| `gira.highlightComplexFunctionBody` | `true` | Faintly tint the body of a complex function; the warning and hint stay on its `def` line |
 | `gira.annotations.enabled` | `true` | Show highlights in the editor |
 | `gira.security.enabled` | `true` | Check for leaked secrets and run Bandit after each scan |
 | `gira.security.editorMinSeverity` | `medium` | Lowest severity shown in the editor and Problems panel (`high`, `medium`, `low`) |
 | `gira.security.includeTestFiles` | `false` | Also show security warnings and secrets found in test files |
+| `gira.ai.codeLens` | `true` | Show the "GIRA AI: suggest fixes" CodeLens on functions with complexity at or above the threshold or in the top 10% |
+| `gira.ai.requestTimeoutMs` | `60000` | How long to wait for AI fix suggestions |
 | `gira.serviceUrl` | `http://127.0.0.1:8765` | Address of the local service (loopback only) |
 | `gira.requestTimeoutMs` / `gira.scanTimeoutMs` | `10000` / `120000` | Time limits |
 

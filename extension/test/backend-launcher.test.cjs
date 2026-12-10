@@ -110,7 +110,9 @@ test('first start creates the venv, installs packages, stores a new token and pa
   const token = secrets.map.get(`session:${ENDPOINT}`);
   assert.ok(token && token.length >= 40, 'token generated and stored');
   assert.equal(spawned.length, 1);
-  assert.deepEqual(spawned[0].args, ['-m', 'backend.sprint2_api', '--repository', REPO, '--port', '8765']);
+  assert.deepEqual(spawned[0].args, ['-m', 'backend.sprint2_api', '--repository', REPO, '--port', '8765', '--exit-with-parent']);
+  // stdin stays an open pipe so the backend sees EOF and stops when the extension host dies (CK-043).
+  assert.equal(spawned[0].options.stdio[0], 'pipe');
   assert.equal(spawned[0].options.env.GIRA_SESSION_TOKEN, token);
   // Never inside the extension folder: Windows cannot rename a process's working directory during an update.
   assert.equal(spawned[0].options.cwd, storage);

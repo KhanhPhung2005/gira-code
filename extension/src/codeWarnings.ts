@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { ScanResult } from './stub';
-import { byReviewTier, fileContextText, tierText, type FileContext } from './fileContext';
+import { byReviewTier, tierText, type FileContext } from './fileContext';
+import { findingHint, hintText, type Hint } from './hints';
 import { type SecretItem, type SecurityItem, type SecurityLevel } from './client';
 import { secretText, securityText, visibleSecrets, visibleSecurity } from './security';
 
-type Finding = { rule_id: string; severity: 'error' | 'warning'; start_line: number; end_line: number; message: string };
+type Finding = { rule_id: string; severity: 'error' | 'warning'; start_line: number; end_line: number; message: string; complexity?: number; threshold?: number };
 type Bundle = { path: string; content: string; items: Finding[] };
 type Access = { endpoint: string; token: string; root?: vscode.Uri };
 
@@ -36,6 +37,9 @@ export class CodeWarnings implements vscode.Disposable {
     backgroundColor: 'rgba(248, 81, 73, 0.18)', overviewRulerColor: '#f85149' });
   private secure = vscode.window.createTextEditorDecorationType({ isWholeLine: true,
     backgroundColor: 'rgba(163, 113, 247, 0.16)', overviewRulerColor: '#a371f7' });
+  // Body of a complex function: a faint tint and a thin left bar, so its extent shows without hiding the code.
+  private body = vscode.window.createTextEditorDecorationType({ isWholeLine: true,
+    backgroundColor: 'rgba(255, 191, 0, 0.05)', borderColor: 'rgba(210, 153, 34, 0.55)', borderStyle: 'solid', borderWidth: '0 0 0 2px' });
   private disposables: vscode.Disposable[] = [];
 
   constructor() {
@@ -65,7 +69,7 @@ export class CodeWarnings implements vscode.Disposable {
       }
     }));
     this.disposables.push(vscode.workspace.onDidChangeConfiguration(event => {
-      if (event.affectsConfiguration('gira.security')) {
+      if (event.affectsConfiguration('gira.security') || event.affectsConfiguration('gira.highlightComplexFunctionBody')) {
         this.showSecrets();
         for (const e of vscode.window.visibleTextEditors) { void this.refresh(e); }
       }
@@ -115,7 +119,7 @@ export class CodeWarnings implements vscode.Disposable {
   }
 
   private clear(editor: vscode.TextEditor): void {
-    editor.setDecorations(this.warning, []); editor.setDecorations(this.error, []); editor.setDecorations(this.secure, []);
+    editor.setDecorations(this.warning, []); editor.setDecorations(this.error, []); editor.setDecorations(this.secure, []); editor.setDecorations(this.body, []);
   }
 
   private async bundle(relative: string): Promise<Bundle> {
@@ -162,26 +166,32 @@ export class CodeWarnings implements vscode.Disposable {
   private apply(editor: vscode.TextEditor, bundle: Bundle): void {
     if (editor.document.isClosed) { return; }
     if (!sameSnapshotText(editor.document.getText(), bundle.content)) { this.clear(editor); this.diagnostics.delete(editor.document.uri); return; }
-    const context = fileContextText(this.contexts.get(bundle.path));
-    const text = (f: Finding) => context ? `${f.message}\n${context}` : f.message;
-    const markers = bundle.items.map(f => ({ finding: f, range: new vscode.Range(f.start_line - 1, 0,
-      f.end_line - 1, editor.document.lineAt(f.end_line - 1).text.length) }));
+    const context = this.contexts.get(bundle.path);
+    const facts = context ? { changesOften: context.churnTop, health: context.health, healthLevel: context.healthLevel, hotspot: context.hotspot } : undefined;
+    const threshold = vscode.workspace.getConfiguration('gira').get<number>('complexityWarningThreshold', 15);
+    const hint = (f: Finding): Hint => findingHint(f, threshold, facts);
+    const text = (f: Finding) => hintText(hint(f));
+    // A complex function gets its warning (squiggle, colour, hint) on the def line only; the body gets the faint tint.
+    const markers = bundle.items.map(f => {
+      const end = f.rule_id === 'GIRA_COMPLEX_FUNCTION' ? f.start_line : f.end_line;
+      return { finding: f, range: new vscode.Range(f.start_line - 1, 0, end - 1, editor.document.lineAt(end - 1).text.length) };
+    });
+    // Colour only: the Problems diagnostic on the same range already shows the hint when hovered, so a decoration
+    // hover would repeat it.
     for (const severity of ['warning', 'error'] as const) {
-      editor.setDecorations(severity === 'warning' ? this.warning : this.error, markers.filter(m => m.finding.severity === severity).map(m => {
-        const hover = new vscode.MarkdownString(); hover.appendText(text(m.finding));
-        return { range: m.range, hoverMessage: hover };
-      }));
+      editor.setDecorations(severity === 'warning' ? this.warning : this.error,
+        markers.filter(m => m.finding.severity === severity).map(m => ({ range: m.range })));
     }
+    const tintBody = vscode.workspace.getConfiguration('gira').get<boolean>('highlightComplexFunctionBody', true);
+    editor.setDecorations(this.body, !tintBody ? [] : markers.filter(m => m.finding.rule_id === 'GIRA_COMPLEX_FUNCTION' && m.finding.end_line > m.finding.start_line
+      && m.finding.end_line <= editor.document.lineCount).map(m => ({ range: new vscode.Range(m.finding.start_line, 0, m.finding.end_line - 1, 0) })));
     const settings = vscode.workspace.getConfiguration('gira');
     const lineCount = editor.document.lineCount;
     const security = visibleSecurity(this.security.get(bundle.path) ?? [], settings.get<SecurityLevel>('security.editorMinSeverity', 'medium'),
       settings.get<boolean>('security.includeTestFiles', false)).filter(i => i.end_line <= lineCount).map(i => ({ item: i,
       range: new vscode.Range(i.line - 1, 0, i.end_line - 1, editor.document.lineAt(i.end_line - 1).text.length) }));
-    editor.setDecorations(this.secure, security.map(s => {
-      const hover = new vscode.MarkdownString(); hover.appendText(securityText(s.item));
-      if (s.item.more_info) { hover.appendMarkdown(`\n\n[Bandit ${s.item.rule_id} documentation](${s.item.more_info})`); }
-      return { range: s.range, hoverMessage: hover };
-    }));
+    // The security diagnostic carries the text and the link to the Bandit rule.
+    editor.setDecorations(this.secure, security.map(s => ({ range: s.range })));
     this.diagnostics.set(editor.document.uri, [...markers.map(m => {
       const d = new vscode.Diagnostic(m.range, text(m.finding),
         m.finding.severity === 'error' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
@@ -245,7 +255,7 @@ export class CodeWarnings implements vscode.Disposable {
 
   dispose(): void {
     this.generation++; this.report = undefined; this.access = undefined;
-    this.cache.clear(); this.snapshots.clear(); this.diagnostics.dispose(); this.secretDiagnostics.dispose(); this.warning.dispose(); this.error.dispose(); this.secure.dispose();
+    this.cache.clear(); this.snapshots.clear(); this.diagnostics.dispose(); this.secretDiagnostics.dispose(); this.warning.dispose(); this.error.dispose(); this.secure.dispose(); this.body.dispose();
     for (const d of this.disposables) { d.dispose(); }
   }
 }

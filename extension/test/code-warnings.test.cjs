@@ -14,7 +14,7 @@ function editor(doc) { return { document:doc, marks:new Map(), setDecorations(ty
 const vscode = {
  Uri:{from:v=>uri(v.scheme,v.path,v.query),file:p=>uri('file',p)},
  Range:class {constructor(sl,sc,el,ec){Object.assign(this,{sl,sc,el,ec});}},
- MarkdownString:class {appendText(text){this.value=text;return this;}},
+ MarkdownString:class {constructor(value){if(value!==undefined){this.value=value;}}appendText(text){this.value=text;return this;}appendMarkdown(text){this.value=(this.value??'')+text;return this;}},
  Diagnostic:class {constructor(range,message,severity){Object.assign(this,{range,message,severity});}},
  DiagnosticSeverity:{Error:0,Warning:1},
  languages:{
@@ -69,8 +69,10 @@ test('snapshot markers use GitHub session, readonly provider, hover and Problems
   assert.equal(opened[0].document.getText(),content);
   assert.ok(fetches.every(u=>u.includes('/github/'+'b'.repeat(32)+'/api/v1/scans/scan-1/')));
   const d=diagnostics.get(opened[0].document.uri.toString());assert.equal(d[0].severity,1);assert.equal(d[0].code,'GIRA_COMPLEX_FUNCTION');
-  assert.equal(d[0].range.el,3);
-  const markers=[...opened[0].marks.values()].flat();assert.equal(markers.length,1);assert.match(markers[0].hoverMessage.value,/not a confirmed defect/);
+  assert.equal(d[0].range.el,0);  // a complex function is marked on its first line only
+  const marks=[...opened[0].marks.entries()].filter(([,v])=>v.length);assert.equal(marks.length,2);
+  const [line]=marks.find(([t])=>t.backgroundColor==='rgba(255, 191, 0, 0.14)')[1];assert.deepEqual([line.range.sl,line.range.el],[0,0]);assert.equal(line.hoverMessage,undefined);  // colour only: the diagnostic carries the hint
+  const [body]=marks.find(([t])=>t.borderWidth==='0 0 0 2px')[1];assert.deepEqual([body.range.sl,body.range.el],[1,3]);  // faint tint on the body below the def line
   const before=fetches.length;await c.open('../secret.py');assert.equal(fetches.length,before);
  }finally{c.dispose();global.fetch=originalFetch;}
 });
@@ -192,10 +194,9 @@ test('warnings carry file-level ranking context and the picker lists Tier 1 firs
     assert.deepEqual(picked.items.map(i => i.label), ['sample.py', 'other.py']);
     assert.match(picked.items[0].description, /^Tier 1 \(churn \+ ML agree\) · 1 functions$/);
     const d = diagnostics.get(opened[0].document.uri.toString());
-    assert.match(d[0].message, /^Prioritize review; not a confirmed defect\.\nFile-level context \(ranks the whole file, not this line\): Tier 1/);
-    assert.match(d[0].message, /ML rank #2 \(experimental\) · main ML factor: code size$/);
+    assert.equal(d[0].message, 'Complex function\n• Prioritize review; not a confirmed defect.\n• File: changes often.');
     const markers = [...opened[0].marks.values()].flat();
-    assert.match(markers[0].hoverMessage.value, /File-level context/);
+    assert.ok(markers.every(m => m.hoverMessage === undefined));  // one hint only, from the diagnostic
     c.setReport(two, { endpoint: 'http://127.0.0.1:8765', token: 'secret' });  // a new scan drops the old context
     await c.open('sample.py');
     assert.doesNotMatch(diagnostics.get(opened.at(-1).document.uri.toString())[0].message, /File-level/);
