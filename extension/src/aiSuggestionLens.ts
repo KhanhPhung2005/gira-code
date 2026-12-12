@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
+import { randomUUID } from 'crypto';
 import { relativeScanPath, snapshotState } from './annotations';
 import {
-  AI_KEY_SECRET, AiAccess, AiFunction, AiSuggestionError, AiSuggestionResult,
-  lowScoringFunctions, lowScoringReasons, renderAiSuggestions, requestAiSuggestions,
+  AI_KEY_SECRET, AiAccess, aiErrorMessage, AiFunction, AiSuggestionError, AiSuggestionResult,
+  lowScoringFunctions, lowScoringReasons, proxyUrl, renderAiSuggestions, requestAiSuggestions,
 } from './aiSuggestions';
 
 export interface AiScan {
@@ -12,6 +13,8 @@ export interface AiScan {
 }
 
 const CONSENT_KEY = 'gira.ai.consentToSendSource';
+const PROXY_CONSENT_KEY = 'gira.ai.consentToSendSourceViaProxy';
+const INSTALL_ID_KEY = 'gira.ai.installId';
 
 /** CodeLens "AI fix suggestions" on low-scoring functions, the command behind it and the result panel. */
 export class AiSuggestions implements vscode.Disposable, vscode.CodeLensProvider {
@@ -74,13 +77,26 @@ export class AiSuggestions implements vscode.Disposable, vscode.CodeLensProvider
     void vscode.window.showInformationMessage('GIRA: DeepSeek API key removed from VS Code.');
   }
 
-  private async consent(): Promise<boolean> {
-    if (this.state.get<boolean>(CONSENT_KEY)) { return true; }
+  private proxy(): string | undefined { return proxyUrl(vscode.workspace.getConfiguration('gira').get<string>('ai.proxyUrl', '')); }
+
+  /** A random id for this VS Code install, used only to count free suggestions per day on the GIRA AI service. */
+  private async installId(): Promise<string> {
+    let id = this.state.get<string>(INSTALL_ID_KEY);
+    if (!id || !/^[0-9a-f-]{36}$/.test(id)) { id = randomUUID(); await this.state.update(INSTALL_ID_KEY, id); }
+    return id;
+  }
+
+  private async consent(viaProxy: string | undefined): Promise<boolean> {
+    const key = viaProxy ? PROXY_CONSENT_KEY : CONSENT_KEY;
+    if (this.state.get<boolean>(key)) { return true; }
     const always = 'Send and don\'t ask again', once = 'Send once';
+    const where = viaProxy
+      ? `the free GIRA AI service (${new URL(viaProxy).host}), which forwards them to DeepSeek (api.deepseek.com) and does not store them,`
+      : 'DeepSeek (api.deepseek.com)';
     const choice = await vscode.window.showWarningMessage(
-      'GIRA will send the source code of this function and its GIRA scores to DeepSeek (api.deepseek.com) to get refactoring suggestions. Continue?',
+      `GIRA will send the source code of this function and its GIRA scores to ${where} to get refactoring suggestions. Continue?`,
       { modal: true }, once, always);
-    if (choice === always) { await this.state.update(CONSENT_KEY, true); }
+    if (choice === always) { await this.state.update(key, true); }
     return choice === once || choice === always;
   }
 
@@ -100,25 +116,31 @@ export class AiSuggestions implements vscode.Disposable, vscode.CodeLensProvider
       if (!pick || this.scan !== scan) { return; }
       fn = pick.fn;
     }
-    if (!await this.consent()) { return; }
+    const ownKey = await this.secrets.get(AI_KEY_SECRET);
+    const proxy = ownKey ? undefined : this.proxy();
+    if (!await this.consent(proxy)) { return; }
+    const installId = proxy ? await this.installId() : undefined;
     const chosen = fn;
     this.running = true;
     try {
       let result: AiSuggestionResult | undefined;
       for (let attempt = 0; attempt < 2 && !result; attempt++) {
-        const apiKey = await this.secrets.get(AI_KEY_SECRET);
+        const apiKey = attempt === 0 ? ownKey : await this.secrets.get(AI_KEY_SECRET);
         try {
           result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true,
             title: `GIRA: Asking DeepSeek about ${chosen.qualified_name}…` }, (_progress, cancellation) => {
             const controller = new AbortController();
             cancellation.onCancellationRequested(() => controller.abort());
-            return requestAiSuggestions(scan.access, chosen, { apiKey, complexityThreshold: threshold, signal: controller.signal,
+            return requestAiSuggestions(scan.access, chosen, { apiKey, proxyUrl: apiKey ? undefined : proxy, installId,
+              complexityThreshold: threshold, signal: controller.signal,
               timeoutMs: vscode.workspace.getConfiguration('gira').get<number>('ai.requestTimeoutMs', 60000) });
           });
         } catch (error) {
           if (error instanceof AiSuggestionError && error.code === 'CANCELLED') { return; }
-          if (error instanceof AiSuggestionError && ['AI_KEY_MISSING', 'AI_AUTH_FAILED', 'AI_KEY_INVALID'].includes(error.code) && attempt === 0) {
-            const choice = await vscode.window.showErrorMessage(`GIRA: ${error.message}`, 'Set API Key');
+          if (error instanceof AiSuggestionError && ['AI_KEY_MISSING', 'AI_AUTH_FAILED', 'AI_KEY_INVALID', 'AI_QUOTA_EXCEEDED',
+            'AI_SERVICE_BUSY', 'AI_PROXY_UNAVAILABLE'].includes(error.code) && attempt === 0) {
+            const message = error.code === 'AI_KEY_MISSING' && !proxy ? aiErrorMessage('AI_KEY_MISSING_NO_PROXY') : error.message;
+            const choice = await vscode.window.showErrorMessage(`GIRA: ${message}`, 'Set API Key');
             if (choice && await this.setKey()) { continue; }
             return;
           }

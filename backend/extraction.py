@@ -80,8 +80,11 @@ class GitReader:
         # Spool output rather than loading an unbounded process pipe into memory.
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             try:
+                # Never let Git inherit our stdin: under --exit-with-parent a thread blocks reading that pipe, and on
+                # Windows a child that inherits it hangs at start, so every Git-backed route timed out (0.5.3).
+                stdin_args = {'input': stdin} if stdin is not None else {'stdin': subprocess.DEVNULL}
                 result = subprocess.run(command, stdout=stdout, stderr=stderr, env=env, timeout=remaining,
-                                        input=stdin)
+                                        **stdin_args)
             except subprocess.TimeoutExpired as exc:
                 raise ExtractionError('SCAN_TIMEOUT', 'Git exceeded the extraction time budget.') from exc
             except OSError as exc:
