@@ -85,6 +85,12 @@ def test_real_service_exits_when_its_stdin_closes(tmp_path):
             except OSError:
                 assert time.monotonic() < deadline, 'backend did not become ready'
                 time.sleep(0.3)
+        # A route that runs Git must answer too. On Windows a Git child that inherited the watched stdin pipe used to
+        # hang while the watcher thread was blocked reading it, so /repository never answered (0.5.3).
+        request = urllib.request.Request(f'http://127.0.0.1:{port}/api/v1/repository',
+                                         headers={'Authorization': f'Bearer {token}'})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            assert Path(json.load(response)['root_path']) == repository.resolve()
         child.stdin.close()  # what the OS does when the extension host dies
         assert child.wait(timeout=20) == 0
     finally:

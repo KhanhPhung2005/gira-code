@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.4 (2026-12-12)
+- Fix: on Windows the GIRA service started but never became ready ("The backend did not become ready in time"), so the extension kept restarting it. Every Git command the service ran waited forever on the input pipe the extension uses to stop the service when VS Code closes. Git, Bandit and the history reader no longer inherit that pipe.
+
 ## 0.5.3 (2026-12-10)
 - AI fix suggestions without your own key: when no DeepSeek key is saved, GIRA can use the free GIRA AI service set in `gira.ai.proxyUrl` (a small server run by the GIRA team that holds the team's DeepSeek key). It allows 20 suggestions per VS Code install per day; the panel shows how many are left, and when they run out GIRA offers to save your own key. The confirmation names the service before anything is sent. With your own key GIRA still calls DeepSeek directly.
 
