@@ -439,16 +439,23 @@ def create_app(repository: Path, token: str, database: Path | None = None,
             inside = []
         facts = ai.assessment(function, body.complexity_threshold, health, priority, inside)
         try:
-            key = ai.resolve_api_key(request.headers.get('x-gira-ai-key'))
+            route = ai.resolve_route(request.headers.get('x-gira-ai-key'), request.headers.get('x-gira-ai-proxy'),
+                                     request.headers.get('x-gira-install-id'))
             text, truncated = ai.function_source(payload['content'], function['start_line'], function['end_line'])
-            suggestions, model, usage, cut = ai.request_suggestions(ai.build_messages(body.path, facts, text, truncated), key)
+            messages = ai.build_messages(body.path, facts, text, truncated)
+            if route[0] == 'direct':
+                suggestions, model, usage, cut = ai.request_suggestions(messages, route[1])
+                quota = None
+            else:
+                suggestions, model, usage, cut, quota = ai.request_suggestions_via_proxy(messages, route[1], route[2])
         except ai.AiSuggestionError as exc:
             return ai_fail(exc)
         return dict(policy=ai.POLICY, status=ai.STATUS, scan_id=scan_id, full_commit_hash=report['full_commit_hash'],
                     path=body.path, qualified_name=function['qualified_name'], start_line=function['start_line'],
                     end_line=function['end_line'], model=model, assessment=facts, suggestions=suggestions,
                     items=ai.structure_suggestions(suggestions, function['start_line'], function['end_line']),
-                    source_truncated=truncated, answer_truncated=cut, usage=usage)
+                    source_truncated=truncated, answer_truncated=cut, usage=usage,
+                    via='own_key' if route[0] == 'direct' else 'gira_proxy', quota=quota)
 
     if pilot_scorer is not None:
         @app.get('/api/v1/scans/{scan_id}/pilot-scores')

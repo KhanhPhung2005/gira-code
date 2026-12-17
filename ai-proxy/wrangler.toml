@@ -1,0 +1,17 @@
+﻿name = "gira-ai-proxy"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+# Daily limits (UTC day). Only successful answers count.
+[vars]
+PER_INSTALL_DAILY = "20"
+PER_IP_DAILY = "100"
+GLOBAL_DAILY = "1000"
+MODEL = "deepseek-flash"
+
+# Create the namespace with `npx wrangler kv namespace create QUOTA` and paste the id it prints here.
+[[kv_namespaces]]
+binding = "QUOTA"
+id = "b805314eaa144766a42fc25bca149ffe"
+
+# The DeepSeek key is a secret, never in this file:  npx wrangler secret put DEEPSEEK_API_KEY

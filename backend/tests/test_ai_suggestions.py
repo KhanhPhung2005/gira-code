@@ -226,6 +226,7 @@ def test_route_errors_without_key_for_unknown_functions_and_upstream_failures(se
     client, url, _ = service()
     fn = first_function(client, url)
     monkeypatch.delenv(ai.KEY_ENV, raising=False)
+    monkeypatch.delenv(ai.PROXY_URL_ENV, raising=False)
     body = dict(path=fn["file_path"], qualified_name=fn["qualified_name"], start_line=fn["start_line"])
     response = client.post(url + "/ai-suggestions", json=body)
     assert response.status_code == 400 and response.json()["error"]["code"] == "AI_KEY_MISSING"

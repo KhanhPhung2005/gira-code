@@ -28,6 +28,7 @@ GIRA reads the Git history and the source code of a Python repository and tells 
 4. Click **Scan** (or run **GIRA: Scan**). Choose your local workspace or paste a public GitHub URL such as `https://github.com/pallets/jinja`.
 5. The dashboard opens with the ranked files, Code Health and hotspots.
 6. Optional, AI fix suggestions: run **GIRA: Set DeepSeek API Key** once and paste your DeepSeek API key (it is kept in VS Code's secret storage). Then click **GIRA AI: suggest fixes** above a function that GIRA rates poorly.
+   Without a key, GIRA uses the free GIRA AI service when `gira.ai.proxyUrl` is set: up to 20 suggestions per day per VS Code install. Save your own key to use more.
 
 GIRA analyzes one commit (by default `HEAD`, setting `gira.revision`). Uncommitted changes are not analyzed; you get a warning instead.
 
@@ -51,6 +52,7 @@ Please read the results as review priorities, not as proof of bugs:
 - No source code leaves your machine unless you ask for AI fix suggestions. Network access is used only to install GIRA's Python packages, to clone a public repository when you scan a GitHub URL, and to check your GitHub permission when you label bug-fix commits (you sign in to GitHub through VS Code; the token is not stored by GIRA).
 
 - AI fix suggestions (optional): only when you click **GIRA AI: suggest fixes** or run the command, and only after you confirm, GIRA sends that one function's source and its GIRA scores to DeepSeek (`api.deepseek.com`, model `deepseek-flash`). Save your DeepSeek API key with **GIRA: Set DeepSeek API Key**: it is kept in VS Code's secret storage, sent only to the local GIRA service for each request, and never written to a file, logged or shown by GIRA. If you run the service yourself, it can instead read the key from its `DEEPSEEK_API_KEY` environment variable; a key saved in VS Code takes precedence. The suggestions are advisory and do not change any GIRA score.
+- Free GIRA AI service (only without your own key): the same function text goes to the service at `gira.ai.proxyUrl`, which adds a fixed prompt, forwards it to DeepSeek with the team's key and keeps only a daily counter per random install id; it does not store the code.
 
 ## Commands
 

@@ -121,3 +121,40 @@ test('manifest contributes the AI commands and settings', () => {
   const nls = JSON.parse(readFileSync(join(__dirname, '..', 'package.nls.json'), 'utf8'));
   for (const c of manifest.contributes.commands) { const key = c.title.replace(/%/g, ''); if (c.title.startsWith('%')) { assert.ok(nls[key], key); } }
 });
+
+const { proxyUrl } = require('../out/aiSuggestions.js');
+const INSTALL = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+test('proxy URL setting: https only, no credentials, trailing slash removed', () => {
+  assert.equal(proxyUrl('https://gira-ai.example.workers.dev/'), 'https://gira-ai.example.workers.dev');
+  for (const bad of ['', '   ', 'http://gira-ai.example', 'https://user:pw@gira-ai.example', 'not a url', 42, undefined]) {
+    assert.equal(proxyUrl(bad), undefined, String(bad));
+  }
+});
+
+test('without a key the request names the GIRA AI service and the install id; with a key it does not', async () => {
+  const fetch = fakeFetch(() => json(200, { ...result, via: 'gira_proxy', quota: { limit: 20, remaining: 7 } }));
+  await requestAiSuggestions(access, fn, { proxyUrl: 'https://gira-ai.example', installId: INSTALL, complexityThreshold: 15, timeoutMs: 5000, fetchImpl: fetch.impl });
+  assert.equal(fetch.calls[0].init.headers['X-GIRA-AI-Proxy'], 'https://gira-ai.example');
+  assert.equal(fetch.calls[0].init.headers['X-GIRA-Install-Id'], INSTALL);
+  assert.equal('X-GIRA-AI-Key' in fetch.calls[0].init.headers, false);
+  await requestAiSuggestions(access, fn, { apiKey: 'sk-user', proxyUrl: 'https://gira-ai.example', installId: INSTALL, complexityThreshold: 15, timeoutMs: 5000, fetchImpl: fetch.impl });
+  assert.equal(fetch.calls[1].init.headers['X-GIRA-AI-Key'], 'sk-user');
+  assert.equal('X-GIRA-AI-Proxy' in fetch.calls[1].init.headers, false);
+  assert.equal('X-GIRA-Install-Id' in fetch.calls[1].init.headers, false);
+});
+
+test('quota errors from the GIRA AI service keep their message', async () => {
+  const response = json(429, { error: { code: 'AI_QUOTA_EXCEEDED', message: 'You have used all 20 free AI suggestions for today.' } });
+  await assert.rejects(requestAiSuggestions(access, fn, { proxyUrl: 'https://gira-ai.example', installId: INSTALL, complexityThreshold: 15, timeoutMs: 5000, fetchImpl: async () => response }),
+    error => error.code === 'AI_QUOTA_EXCEEDED' && /all 20 free/.test(error.message));
+  assert.match(aiErrorMessage('AI_KEY_MISSING_NO_PROXY'), /gira\.ai\.proxyUrl/);
+});
+
+test('panel footer says when the free service answered and how many suggestions are left', () => {
+  const html = renderAiSuggestions({ ...result, via: 'gira_proxy', quota: { limit: 20, remaining: 7, reset_at: '2026-12-11T00:00:00.000Z' } });
+  assert.match(html, /through the free GIRA AI service/);
+  assert.match(html, /7 of 20 free suggestions left today/);
+  const own = renderAiSuggestions({ ...result, via: 'own_key' });
+  assert.doesNotMatch(own, /free GIRA AI service|suggestions left/);
+});

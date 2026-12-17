@@ -10,6 +10,10 @@ POST https://api.deepseek.com/chat/completions, model `deepseek-flash`, `Authori
 The API key comes from the caller (the extension sends the key the user saved in VS Code SecretStorage) or from the
 DEEPSEEK_API_KEY environment variable of the backend process. It is never stored, logged or returned.
 
+Without a key, the request goes to the team's GIRA AI proxy (ai-proxy/, a Cloudflare Worker that holds the team's
+DeepSeek key and allows a few free suggestions per install per day). The proxy receives only the user message; it adds
+the same fixed system prompt itself.
+
 Stdlib only (urllib), so the bundled backend needs no new dependency.
 """
 import json
@@ -26,6 +30,8 @@ DEFAULT_MODEL = "deepseek-flash"
 KEY_ENV = "DEEPSEEK_API_KEY"
 MODEL_ENV = "GIRA_AI_MODEL"
 BASE_URL_ENV = "GIRA_AI_BASE_URL"
+PROXY_URL_ENV = "GIRA_AI_PROXY_URL"
+INSTALL_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 DEFAULT_TIMEOUT_SECONDS = 45.0
 MAX_SOURCE_LINES = 400
 MAX_SOURCE_CHARS = 24000
@@ -68,8 +74,9 @@ class AiSuggestionError(Exception):
         self.retryable = retryable
 
 
-def resolve_api_key(request_key=None, environ=None):
-    """The key sent by the caller wins; otherwise the backend environment. Raises AI_KEY_MISSING when neither exists."""
+def resolve_api_key(request_key=None, environ=None, required=True):
+    """The key sent by the caller wins; otherwise the backend environment. Without a key: None, or AI_KEY_MISSING
+    when `required`."""
     environ = os.environ if environ is None else environ
     for candidate in (request_key, environ.get(KEY_ENV)):
         if isinstance(candidate, str) and candidate.strip():
@@ -78,8 +85,30 @@ def resolve_api_key(request_key=None, environ=None):
                 raise AiSuggestionError("AI_KEY_INVALID", "The DeepSeek API key contains spaces or invisible characters. "
                                         "Copy the key again and save it with 'GIRA: Set DeepSeek API Key'.", 400)
             return key
+    if not required:
+        return None
     raise AiSuggestionError("AI_KEY_MISSING", "No DeepSeek API key. Run 'GIRA: Set DeepSeek API Key' in VS Code, "
                             f"or set the {KEY_ENV} environment variable before starting the backend.", 400)
+
+
+def resolve_route(request_key=None, proxy_url=None, install_id=None, environ=None):
+    """Where to send the request: ("direct", key) with the user's own key, else ("proxy", url, install_id) through the
+    team's GIRA AI proxy. Raises AI_KEY_MISSING when there is neither a key nor a proxy."""
+    environ = os.environ if environ is None else environ
+    key = resolve_api_key(request_key, environ, required=False)
+    if key:
+        return ("direct", key)
+    url = (proxy_url or environ.get(PROXY_URL_ENV) or "").strip().rstrip("/")
+    if not url:
+        raise AiSuggestionError("AI_KEY_MISSING", "No DeepSeek API key and no GIRA AI service is configured. Run "
+                                "'GIRA: Set DeepSeek API Key' in VS Code.", 400)
+    if not url.startswith("https://") or any(c.isspace() for c in url):
+        raise AiSuggestionError("AI_CONFIG_INVALID", "The GIRA AI service URL (gira.ai.proxyUrl) must be an https URL.", 400)
+    install = (install_id or "").strip().lower()
+    if not INSTALL_ID.match(install):
+        raise AiSuggestionError("AI_CONFIG_INVALID", "The extension did not send a valid install id for the GIRA AI "
+                                "service. Update GIRA and try again.", 400)
+    return ("proxy", url, install)
 
 
 def function_source(content, start_line, end_line):
@@ -273,8 +302,14 @@ def request_suggestions(messages, api_key, *, model=None, base_url=None, timeout
                                     504, retryable=True) from None
         raise AiSuggestionError("AI_NETWORK_ERROR", "Could not reach DeepSeek. Check the internet connection, proxy "
                                 "or firewall.", 502, retryable=True) from None
+    suggestions, name, usage, cut, _data = _read_answer(body, model, "DeepSeek")
+    return suggestions, name, usage, cut
+
+
+def _read_answer(body, model, provider):
+    """(suggestions, model, usage, answer_truncated, data) from a chat-completions shaped JSON body."""
     if len(body) > MAX_RESPONSE_BYTES:
-        raise AiSuggestionError("AI_INVALID_RESPONSE", "DeepSeek returned a response that is too large.", 502)
+        raise AiSuggestionError("AI_INVALID_RESPONSE", f"{provider} returned a response that is too large.", 502)
     try:
         data = json.loads(body.decode("utf-8"))
         choice = data["choices"][0]
@@ -282,11 +317,72 @@ def request_suggestions(messages, api_key, *, model=None, base_url=None, timeout
         if not isinstance(content, str):
             raise TypeError
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-        raise AiSuggestionError("AI_INVALID_RESPONSE", "DeepSeek returned a response GIRA could not read.", 502) from None
+        raise AiSuggestionError("AI_INVALID_RESPONSE", f"{provider} returned a response GIRA could not read.", 502) from None
     suggestions = parse_suggestions(content)
     if not suggestions:
-        raise AiSuggestionError("AI_EMPTY_RESPONSE", "DeepSeek returned no suggestions. Try again.", 502, retryable=True)
+        raise AiSuggestionError("AI_EMPTY_RESPONSE", f"{provider} returned no suggestions. Try again.", 502, retryable=True)
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     usage = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens") if isinstance(usage.get(k), int)}
     return suggestions, data.get("model") if isinstance(data.get("model"), str) else model, usage, \
-        choice.get("finish_reason") == "length"
+        choice.get("finish_reason") == "length", data
+
+
+PROXY_CODES = {"AI_QUOTA_EXCEEDED", "AI_SERVICE_BUSY", "AI_PROXY_UNAVAILABLE", "AI_PROXY_BAD_REQUEST", "AI_RATE_LIMITED",
+               "AI_TIMEOUT", "AI_UPSTREAM_UNAVAILABLE", "AI_INVALID_RESPONSE", "AI_EMPTY_RESPONSE"}
+
+
+def _proxy_error(status, body):
+    """The proxy explains its own errors ({error: {code, message}}); keep the known codes and their text."""
+    try:
+        error = json.loads(body.decode("utf-8", "replace")).get("error", {})
+        code, message = error.get("code"), error.get("message")
+    except (ValueError, AttributeError):
+        code, message = None, None
+    retryable = status == 429 or status >= 500
+    if code in PROXY_CODES and isinstance(message, str) and message.strip():
+        return AiSuggestionError(code, message.strip()[:600], 429 if status == 429 else 502, retryable=retryable)
+    return AiSuggestionError("AI_PROXY_UNAVAILABLE", f"The GIRA AI service returned HTTP {status}. Try again later, or "
+                             "use your own key with 'GIRA: Set DeepSeek API Key'.", 502, retryable=retryable)
+
+
+def _quota(data):
+    quota = data.get("quota") if isinstance(data, dict) else None
+    if not isinstance(quota, dict):
+        return None
+    out = {k: quota[k] for k in ("limit", "remaining") if isinstance(quota.get(k), int) and quota[k] >= 0}
+    if isinstance(quota.get("reset_at"), str) and len(quota["reset_at"]) <= 40:
+        out["reset_at"] = quota["reset_at"]
+    return out or None
+
+
+def request_suggestions_via_proxy(messages, proxy_url, install_id, *, timeout=DEFAULT_TIMEOUT_SECONDS,
+                                  opener=urllib.request.urlopen):
+    """Ask the team's GIRA AI proxy. Only the user message is sent; the proxy adds the fixed system prompt.
+    Returns (suggestions, model, usage, answer_truncated, quota)."""
+    user = next(m["content"] for m in messages if m["role"] == "user")
+    request = urllib.request.Request(f"{proxy_url}/v1/suggestions", method="POST",
+                                     data=json.dumps(dict(policy=POLICY, user=user)).encode("utf-8"),
+                                     headers={"Content-Type": "application/json", "Accept": "application/json",
+                                              # Cloudflare refuses urllib's default User-Agent (error 1010).
+                                              "User-Agent": f"GIRA-backend ({POLICY})",
+                                              "X-GIRA-Install-Id": install_id})
+    try:
+        with opener(request, timeout=timeout) as response:
+            body = response.read(MAX_RESPONSE_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read(64 * 1024)
+        except Exception:  # noqa: BLE001 - the status code alone is enough to explain the error
+            detail = b""
+        raise _proxy_error(exc.code, detail) from None
+    except (TimeoutError, socket.timeout):
+        raise AiSuggestionError("AI_TIMEOUT", f"The GIRA AI service did not answer within {timeout:g} seconds. Try again.",
+                                504, retryable=True) from None
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+            raise AiSuggestionError("AI_TIMEOUT", f"The GIRA AI service did not answer within {timeout:g} seconds. "
+                                    "Try again.", 504, retryable=True) from None
+        raise AiSuggestionError("AI_NETWORK_ERROR", "Could not reach the GIRA AI service. Check the internet connection, "
+                                "proxy or firewall.", 502, retryable=True) from None
+    suggestions, model, usage, cut, data = _read_answer(body, DEFAULT_MODEL, "The GIRA AI service")
+    return suggestions, model, usage, cut, _quota(data)

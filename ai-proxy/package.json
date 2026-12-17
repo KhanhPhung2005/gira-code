@@ -1,0 +1,10 @@
+{
+  "name": "gira-ai-proxy",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that lets GIRA users get AI fix suggestions without their own DeepSeek key.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "deploy": "npx wrangler deploy"
+  }
+}

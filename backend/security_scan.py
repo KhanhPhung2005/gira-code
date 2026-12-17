@@ -78,7 +78,7 @@ def security_scan(sources, *, timeout=180, runner=subprocess.run):
             report = Path(folder) / 'report.json'
             try:
                 done = runner([sys.executable, '-m', 'bandit', '-r', folder, '-f', 'json', '-o', str(report), '-q'],
-                              capture_output=True, timeout=timeout)
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 raise SecurityScanError('SECURITY_TIMEOUT', 'The security scan took too long.') from None
             if done.returncode not in (0, 1) or not report.is_file():  # 1 = issues found

@@ -36,6 +36,7 @@ def git(repo: Path, *args: str) -> bytes:
             "-c", "core.quotePath=false",
             *args,
         ],
+        stdin=subprocess.DEVNULL,  # see GitReader.run: never inherit the watched stdin pipe
         capture_output=True,
         check=True,
         env=_git_env(),
