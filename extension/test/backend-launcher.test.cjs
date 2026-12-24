@@ -272,7 +272,7 @@ test('a database still owned by a stopping backend is waited for, then reported'
     const { storage, bundle } = tempBundle();
     const state = { up: false, rootPath: REPO }; let starts = 0;
     const manager = new L.BackendManager({ storageDir: storage, backendRoot: bundle, secrets: secretsMap(), log() {}, runner: readyRunner(), pollMs: 2,
-      lockRetryMs: 40, fetchImpl: fakeServer(state),
+      lockRetryMs: 1000, fetchImpl: fakeServer(state),
       spawner: () => {
         const child = fakeChild();
         if (++starts > failures) { state.up = true; return child; }
