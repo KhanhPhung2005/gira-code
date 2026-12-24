@@ -82,7 +82,7 @@ Please read the results as review priorities, not as proof of bugs:
 | `gira.security.editorMinSeverity` | `medium` | Lowest severity shown in the editor and Problems panel (`high`, `medium`, `low`) |
 | `gira.security.includeTestFiles` | `false` | Also show security warnings and secrets found in test files |
 | `gira.ai.codeLens` | `true` | Show the "GIRA AI: suggest fixes" CodeLens on functions with complexity at or above the threshold or in the top 10% |
-| `gira.ai.requestTimeoutMs` | `60000` | How long to wait for AI fix suggestions |
+| `gira.ai.requestTimeoutMs` | `120000` | How long to wait for AI fix suggestions (GIRA retries a failed request up to 3 times within this time) |
 | `gira.serviceUrl` | `http://127.0.0.1:8765` | Address of the local service (loopback only) |
 | `gira.requestTimeoutMs` / `gira.scanTimeoutMs` | `10000` / `120000` | Time limits |
 

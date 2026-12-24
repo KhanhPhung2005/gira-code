@@ -133,7 +133,7 @@ export class AiSuggestions implements vscode.Disposable, vscode.CodeLensProvider
             cancellation.onCancellationRequested(() => controller.abort());
             return requestAiSuggestions(scan.access, chosen, { apiKey, proxyUrl: apiKey ? undefined : proxy, installId,
               complexityThreshold: threshold, signal: controller.signal,
-              timeoutMs: vscode.workspace.getConfiguration('gira').get<number>('ai.requestTimeoutMs', 60000) });
+              timeoutMs: vscode.workspace.getConfiguration('gira').get<number>('ai.requestTimeoutMs', 120000) });
           });
         } catch (error) {
           if (error instanceof AiSuggestionError && error.code === 'CANCELLED') { return; }

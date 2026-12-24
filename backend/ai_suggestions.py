@@ -20,6 +20,7 @@ import json
 import re
 import os
 import socket
+import time
 import urllib.error
 import urllib.request
 
@@ -33,6 +34,12 @@ BASE_URL_ENV = "GIRA_AI_BASE_URL"
 PROXY_URL_ENV = "GIRA_AI_PROXY_URL"
 INSTALL_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 DEFAULT_TIMEOUT_SECONDS = 45.0
+# One click should give an answer: temporary failures are retried inside one time budget. The GIRA AI service only
+# counts successful answers, so a retry never uses up a free suggestion.
+MAX_ATTEMPTS = 3
+TOTAL_BUDGET_SECONDS = 100.0
+RETRY_CODES = frozenset({"AI_TIMEOUT", "AI_NETWORK_ERROR", "AI_UPSTREAM_UNAVAILABLE", "AI_EMPTY_RESPONSE",
+                         "AI_INVALID_RESPONSE", "AI_RATE_LIMITED"})
 MAX_SOURCE_LINES = 400
 MAX_SOURCE_CHARS = 24000
 MAX_OUTPUT_TOKENS = 700
@@ -269,6 +276,24 @@ def _error_detail(body):
     except (ValueError, AttributeError):
         return ""
     return message[:300] if isinstance(message, str) else ""
+
+
+def with_retries(call, *, attempts=MAX_ATTEMPTS, budget=TOTAL_BUDGET_SECONDS, clock=time.monotonic, sleep=time.sleep):
+    """Run `call(timeout)` until it succeeds, retrying temporary failures (RETRY_CODES) within `budget` seconds.
+
+    Returns `(result, attempts_used)`. A key, balance, quota or request error is raised at once: retrying cannot fix it.
+    """
+    deadline = clock() + budget
+    for attempt in range(1, attempts + 1):
+        try:
+            return call(min(DEFAULT_TIMEOUT_SECONDS, max(1.0, deadline - clock()))), attempt
+        except AiSuggestionError as exc:
+            pause = 2.0 if exc.code == "AI_RATE_LIMITED" else 0.5 * attempt
+            # Give up when retrying cannot help, attempts are used up, or too little time is left for a useful try.
+            if exc.code not in RETRY_CODES or attempt == attempts or deadline - clock() < pause + 10:
+                raise
+            sleep(pause)
+    raise AssertionError("unreachable")
 
 
 def request_suggestions(messages, api_key, *, model=None, base_url=None, timeout=DEFAULT_TIMEOUT_SECONDS,

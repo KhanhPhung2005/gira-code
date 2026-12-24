@@ -1,6 +1,7 @@
 # Runs the same checks the team runs by hand before a merge:
 # backend pytest, dashboard type check and build, extension tests (compile + node --test), and a VSIX package
-# uploaded as an artifact. Pull requests into main/develop and pushes to them trigger it.
+# uploaded as an artifact. The backend tests also run on Windows and macOS, and the finished VSIX is started from
+# scratch on Windows, macOS and Linux with every supported Python, as on a new user's machine. Pull requests into main/develop and pushes to them trigger it.
 name: CI
 
 on:
@@ -19,16 +20,21 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (pytest)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: Backend (pytest, ${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.12', '3.15']  # the oldest supported and the newest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # history-based tests read real Git metadata
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.15'
+          python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: requirements.lock.txt
       - name: Install pinned dependencies
@@ -88,3 +94,31 @@ jobs:
           name: gira-vsix
           path: dist/gira.vsix
           retention-days: 14
+
+  smoke:
+    name: New user (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.12', '3.13', '3.14', '3.15']
+    steps:
+      - uses: actions/checkout@v4
+      - id: python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'  # close to the Node inside VS Code
+      - uses: actions/download-artifact@v4
+        with:
+          name: gira-vsix
+          path: dist
+      - name: Unpack the VSIX
+        run: python -m zipfile -e dist/gira.vsix unpacked
+      - name: Install, start, scan, restart and stop GIRA
+        run: node tools/smoke_vsix.cjs unpacked/extension "${{ steps.python.outputs.python-path }}"

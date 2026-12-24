@@ -44,7 +44,9 @@ PROVIDERS = [
 ]
 SECRET_NAME = r'(?:api[_-]?key|apikey|secret[_-]?key|client[_-]?secret|secret|access[_-]?key|private[_-]?key|' \
               r'auth[_-]?token|access[_-]?token|token|passw(?:or)?d|pwd)'
-ASSIGNMENT = re.compile(r'(?i)(?P<name>[\w.-]*' + SECRET_NAME + r')["\']?\s*(?::=|=|:)\s*[rbuf]?(?P<q>["\'])(?P<value>[^"\'\s]{8,200})(?P=q)')
+# The lookbehind starts a match only at the beginning of a word: the same matches, without trying every position of a
+# long hex or base64 line (3 minutes for a 512 KB file, and `re` holds the GIL meanwhile).
+ASSIGNMENT = re.compile(r'(?i)(?<![\w.-])(?P<name>[\w.-]*' + SECRET_NAME + r')["\']?\s*(?::=|=|:)\s*[rbuf]?(?P<q>["\'])(?P<value>[^"\'\s]{8,200})(?P=q)')
 ENV_LINE = re.compile(r'^\s*(?:export\s+)?(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?P<value>.*?)\s*$')
 PLACEHOLDER = re.compile(r'(?i)(x{4,}|\*{3,}|\.\.\.|<[^>]*>|\$\{|\{\{|%\(|^your|your[_-]|example|sample|placeholder|changeme|'
                          r'change[_-]me|dummy|demo|fake|mock|redacted|replace|insert|todo|none|null|^test|^env\(|getenv|environ)')

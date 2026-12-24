@@ -119,7 +119,7 @@ def create_app(repository: Path, token: str, database: Path | None = None,
 
     @app.get('/api/v1/health')
     @app.get('/api/v2/health')
-    def health(request: Request):
+    async def health(request: Request):  # async: answers even when every worker thread is busy
         return dict(status='ready', api_version=request.url.path.split('/api/')[1].split('/')[0],
                     engine_mode='git-python-sprint2', feature_schema_version=FEATURE_SCHEMA,
                     pilot_model_enabled=pilot_scorer is not None,
@@ -444,10 +444,12 @@ def create_app(repository: Path, token: str, database: Path | None = None,
             text, truncated = ai.function_source(payload['content'], function['start_line'], function['end_line'])
             messages = ai.build_messages(body.path, facts, text, truncated)
             if route[0] == 'direct':
-                suggestions, model, usage, cut = ai.request_suggestions(messages, route[1])
+                (suggestions, model, usage, cut), attempts = ai.with_retries(
+                    lambda timeout: ai.request_suggestions(messages, route[1], timeout=timeout))
                 quota = None
             else:
-                suggestions, model, usage, cut, quota = ai.request_suggestions_via_proxy(messages, route[1], route[2])
+                (suggestions, model, usage, cut, quota), attempts = ai.with_retries(
+                    lambda timeout: ai.request_suggestions_via_proxy(messages, route[1], route[2], timeout=timeout))
         except ai.AiSuggestionError as exc:
             return ai_fail(exc)
         return dict(policy=ai.POLICY, status=ai.STATUS, scan_id=scan_id, full_commit_hash=report['full_commit_hash'],
@@ -455,7 +457,7 @@ def create_app(repository: Path, token: str, database: Path | None = None,
                     end_line=function['end_line'], model=model, assessment=facts, suggestions=suggestions,
                     items=ai.structure_suggestions(suggestions, function['start_line'], function['end_line']),
                     source_truncated=truncated, answer_truncated=cut, usage=usage,
-                    via='own_key' if route[0] == 'direct' else 'gira_proxy', quota=quota)
+                    via='own_key' if route[0] == 'direct' else 'gira_proxy', quota=quota, attempts=attempts)
 
     if pilot_scorer is not None:
         @app.get('/api/v1/scans/{scan_id}/pilot-scores')
@@ -491,20 +493,54 @@ def create_app(repository: Path, token: str, database: Path | None = None,
     return app
 
 
-def watch_parent(server, stream=None, grace_seconds=10.0, hard_exit=os._exit):
+def _pipe_bytes_waiting(fd):
+    """Windows: bytes ready to read on the pipe `fd`, without blocking. Raises OSError when the pipe is closed."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    peek = ctypes.WinDLL('kernel32', use_last_error=True).PeekNamedPipe
+    peek.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID,
+                     ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+    peek.restype = wintypes.BOOL
+    waiting = wintypes.DWORD()
+    if not peek(msvcrt.get_osfhandle(fd), None, 0, None, ctypes.byref(waiting), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return waiting.value
+
+
+def _wait_for_eof(fd, poll_seconds):
+    """Return when the other end of the pipe `fd` is closed.
+
+    On Windows a pending read holds a lock on the pipe, and everything else that touches the stdin handle then waits
+    too: a Git child that inherits it, or a DLL that checks the standard handles while it loads (numpy). The DLL case
+    also holds the loader lock, so the whole service froze. So never leave a read pending there: look, then sleep.
+    """
+    if os.name != 'nt':
+        while os.read(fd, 4096):
+            pass
+        return
+    while True:
+        waiting = _pipe_bytes_waiting(fd)
+        if waiting:
+            os.read(fd, min(waiting, 4096))
+        else:
+            time.sleep(poll_seconds)
+
+
+def watch_parent(server, stream=None, grace_seconds=10.0, hard_exit=os._exit, poll_seconds=0.5):
     """Stop `server` when the process that started us goes away (CK-043).
 
     The VS Code extension starts the backend with a pipe on stdin and never writes to it. When the extension host ends
-    in any way (normal close, crash, Task Manager kill), the OS closes its end of the pipe and a read here returns EOF.
+    in any way (normal close, crash, Task Manager kill), the OS closes its end of the pipe, which is noticed here.
     Then the server is asked to stop; if a running scan keeps it busy for longer than `grace_seconds`, the process exits
     anyway. That is safe: SQLite commits are atomic and `recover_interrupted` marks the unfinished scan on the next start.
     """
-    stream = stream if stream is not None else sys.stdin.buffer
+    # The raw descriptor, not sys.stdin.buffer: a thread inside the buffered reader crashes the interpreter at shutdown.
+    fd = (stream if stream is not None else sys.stdin).fileno()
 
     def run():
         try:
-            while stream.read(4096):
-                pass
+            _wait_for_eof(fd, poll_seconds)
         except (OSError, ValueError):
             pass  # a broken or closed pipe means the same thing as EOF
         server.should_exit = True

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.5 (2026-12-16)
+- Fix: on Windows the GIRA service could freeze while it calculated the defect probability (after the bug-fix labels were complete), and GIRA then failed with "The backend stopped while starting". The service no longer leaves a read waiting on the pipe it uses to notice that VS Code closed; it checks the pipe twice a second instead.
+- Fix: GIRA no longer starts a second service beside one that has stopped answering. It waits about 15 seconds, then stops its own frozen service and starts a new one. If a service fails to start, the message now shows the real cause.
+- Fix: in a very large repository, where `git status` takes more than 3 seconds, GIRA no longer takes its healthy service for a broken one and restarts it.
+- Fix: the leaked-secret check no longer takes minutes on files with very long hex or base64 lines. The findings are the same.
+- Fix: GIRA waits for a service that is still shutting down instead of failing with a database error, for example right after reloading the window.
+- First start on more machines: GIRA now handles Python from the Microsoft Store, a Python that the Windows install manager installs on first use, and a Python that was removed or replaced later; slow machines get 3 minutes instead of 1 for the service to start.
+- AI fix suggestions answer in one click more often: when DeepSeek or the GIRA AI service fails for a moment (timeout, network error, HTTP 5xx, empty answer, rate limit), GIRA tries again by itself, up to 3 times within about 100 seconds. A wrong key, no balance or a used-up daily quota is still reported at once. Failed tries do not use up free suggestions. `gira.ai.requestTimeoutMs` now defaults to 120000 (2 minutes) to leave room for the retries.
+
 ## 0.5.4 (2026-12-12)
 - Fix: on Windows the GIRA service started but never became ready ("The backend did not become ready in time"), so the extension kept restarting it. Every Git command the service ran waited forever on the input pipe the extension uses to stop the service when VS Code closes. Git, Bandit and the history reader no longer inherit that pipe.
 
