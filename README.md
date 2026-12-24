@@ -2,6 +2,8 @@
 
 # GIRA
 
+> Cài đặt, cấu hình và chạy chương trình: xem [readme.txt](readme.txt).
+
 Git-based code risk analysis for Python repositories.
 
 ## Sprint 2 — phần Backend/Git của Nhật

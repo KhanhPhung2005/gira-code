@@ -55,3 +55,8 @@ Thumbs.db
 Desktop.ini
 .idea/
 /graphify-out/
+
+# AI assistant tooling (kept locally, not part of the product source)
+/.codex/
+/.agents/
+/AGENTS.md
