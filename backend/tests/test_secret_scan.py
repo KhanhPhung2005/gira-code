@@ -89,3 +89,15 @@ def test_security_route_reads_every_file_of_the_commit(tmp_path, monkeypatch):
     assert secrets['policy'] == POLICY and secrets['files_scanned'] == 3 and secrets['env_files'] == ['.env']
     assert sorted((i['path'], i['kind']) for i in secrets['items']) == [('.env', 'OPENAI_API_KEY'), ('deploy.yml', 'GITHUB_TOKEN')]
     assert OPENAI not in json.dumps(data) and GITHUB not in json.dumps(data)
+
+
+def test_long_hex_and_word_lines_are_scanned_quickly():
+    import time
+    from backend import secret_scan as module
+    lines = ["0123456789abcdef" * 249, "token_" * 660, "secret" * 660]
+    started = time.perf_counter()
+    module.scan_text("data.py", "\n".join(lines * 20))
+    assert time.perf_counter() - started < 3  # was over a second per line
+    key = "aB3" + "dE5fG7hJ9kL1"
+    for name in ("api_key", "my.client-secret", "X" * 300 + "_token"):
+        assert len(module.scan_text("data.py", f'({name} = "{key}")')) == 1

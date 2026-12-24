@@ -41,7 +41,7 @@ test('service command stores token securely, uses workspace/revision, opens the 
   },
   // Rankings come from a live backend; this test only checks which view shows the result.
   fetchPilotScores: async () => undefined, fetchReviewPriority: async () => undefined,
-  fetchMlRanking: async () => undefined, fetchCodeHealth: async () => undefined };
+  fetchMlRanking: async () => undefined, fetchCodeHealth: async () => undefined, fetchSecurity: async () => undefined };
   const original = Module._load;
   const modulePath = require.resolve('../out/extension'); delete require.cache[modulePath];
   let activate;

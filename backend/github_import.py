@@ -151,7 +151,9 @@ def install_github_routes(app, token, cache_root, config, factory, pilot_model=N
             repository = root / "repository"
             try:
                 await asyncio.to_thread(clone_public, url, repository)
-                child = factory(repository, token, root / "scans.sqlite3", config, pilot_model, github=False)
+                # In a thread: loading the app for the clone must not stop the event loop from answering others.
+                child = await asyncio.to_thread(factory, repository, token, root / "scans.sqlite3", config, pilot_model,
+                                                github=False)
                 await sessions.enter_async_context(child.router.lifespan_context(child))
             except ValueError as exc:
                 return error("GITHUB_IMPORT_FAILED", str(exc), 422)

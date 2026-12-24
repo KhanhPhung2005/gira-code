@@ -155,7 +155,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const token = await context.secrets.get(`session:${endpoint}`);
     if (!token) { panel.post({ command: 'repository', status: 'missing_token', workspacePath, endpoint }); return; }
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
+    const timeout = setTimeout(() => controller.abort(), 30000);  // `git status` of a very large repository takes long
     try {
       const headers = { Authorization: `Bearer ${token}` };
       const healthResponse = await fetch(`${endpoint}/api/v1/health`, { headers, redirect: 'error', signal: controller.signal });

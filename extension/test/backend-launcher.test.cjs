@@ -79,6 +79,42 @@ test('findPython skips missing and too-old interpreters and names them in the er
     error => error.code === 'PYTHON_NOT_FOUND' && /python \(3\.8\.10\)/.test(error.message));
 });
 
+test('findPython reads the version after the install progress of the Windows Python install manager', async () => {
+  const found = await L.findPython([{ command: 'py', args: ['-3'] }],
+    async () => ({ code: 0, stdout: 'Downloading: .....OK\r\nExtracting: .....OK\r\n3.15.3\r\n', stderr: '' }));
+  assert.equal(found.version, '3.15.3');
+});
+
+test('Microsoft Store Python (AppData writes redirected) gets its venv in the home folder, and it is reused', async () => {
+  const { storage, bundle } = tempBundle();
+  const home = path.join(storage, '..', 'home', '.gira'), venvs = [];
+  const runner = async (command, args) => {
+    if (args.includes('venv')) {
+      const dir = args[args.length - 1]; venvs.push(dir);
+      if (dir.startsWith(home)) { const exe = L.venvPython(dir); fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, ''); }
+    }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const python = { command: 'python', args: [], version: '3.13.1' }, requirements = path.join(bundle, 'requirements.txt');
+  const exe = await L.ensureVenv(storage, python, requirements, () => {}, runner, process.platform, home);
+  assert.ok(exe.startsWith(home)); assert.equal(venvs.length, 2);
+  assert.equal(await L.ensureVenv(storage, python, requirements, () => {}, runner, process.platform, home), exe);
+  assert.equal(venvs.length, 2);
+});
+
+test('a venv whose base Python was removed is built again', async () => {
+  const { storage, bundle } = tempBundle();
+  let broken = false, venvs = 0;
+  const runner = async (command, args) => {
+    if (args.includes('venv')) { venvs++; broken = false; const exe = L.venvPython(args[args.length - 1]); fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, ''); }
+    return args.includes('pass') && broken ? { code: 103, stdout: '', stderr: 'No Python at ...' } : { code: 0, stdout: '', stderr: '' };
+  };
+  const build = () => L.ensureVenv(storage, { command: 'python', args: [], version: '3.13.1' }, path.join(bundle, 'requirements.txt'),
+    () => {}, runner, process.platform, path.join(storage, 'home'));
+  await build(); await build(); assert.equal(venvs, 1);
+  broken = true; await build(); assert.equal(venvs, 2);
+});
+
 test('same repository ignores case and trailing separators on Windows only', () => {
   assert.equal(L.sameRepository('D:\\Work\\Repo\\', 'd:\\work\\repo', 'win32'), true);
   assert.equal(L.sameRepository('/work/Repo', '/work/repo', 'linux'), false);
@@ -164,6 +200,95 @@ test('a backend that exits while starting reports its last error lines', async (
     } });
   await assert.rejects(manager.ensure(ENDPOINT, REPO), error => error.code === 'BACKEND_EXITED' && /not a Git root/.test(error.message));
   assert.equal(manager.alive(), false);
+});
+
+const CRASH = ['RuntimeError: Another GIRA service is using this SQLite database', 'ERROR:    Application startup failed. Exiting.',
+  'Fatal Python error: ', "_enter_buffered_busy: could not acquire lock for <_io.BufferedReader name='<stdin>'>", 'Current thread 0x00000a00'];
+
+test('the start error names the cause, not the interpreter shutdown noise after it', () => {
+  assert.match(L.startupError(CRASH), /already using this repository/);
+  assert.equal(L.startupError(['Traceback (most recent call last):', 'sqlite3.OperationalError: disk is full', ...CRASH.slice(1)]),
+    'sqlite3.OperationalError: disk is full');
+  assert.equal(L.startupError(['something odd']), 'something odd');
+});
+
+/** Like fakeServer, but while `frozen` it accepts the connection and never answers. */
+function freezingServer(state) {
+  const answer = fakeServer(state);
+  return (url, init) => state.frozen
+    ? new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+    : answer(url, init);
+}
+
+test('a frozen backend of ours is stopped before a new one starts', async () => {
+  const { storage, bundle } = tempBundle();
+  const state = { up: false, frozen: false, rootPath: REPO }, children = [];
+  const runner = async (command, args) => {
+    if (args.includes('venv')) { const exe = L.venvPython(args[args.length - 1]); fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, ''); }
+    return { code: 0, stdout: args.includes('-c') ? '3.12.4\n' : '', stderr: '' };
+  };
+  const manager = new L.BackendManager({ storageDir: storage, backendRoot: bundle, secrets: secretsMap(), log() {}, runner, pollMs: 2,
+    probeTimeoutMs: 10, fetchImpl: freezingServer(state),
+    spawner: () => {
+      assert.ok(children.every(c => c.signalCode), 'the old backend must be gone before the next one starts');
+      const child = fakeChild(), kill = child.kill;
+      child.kill = () => { state.up = false; state.frozen = false; return kill(); };
+      children.push(child); state.up = true;
+      return child;
+    } });
+  assert.equal(await manager.ensure(ENDPOINT, REPO), 'started');
+  // A short stall is waited out.
+  state.frozen = true; setTimeout(() => { state.frozen = false; }, 15);
+  assert.equal(await manager.ensure(ENDPOINT, REPO), 'running');
+  assert.equal(children.length, 1);
+  state.frozen = true;
+  assert.equal(await manager.ensure(ENDPOINT, REPO), 'started');
+  assert.equal(children.length, 2);
+});
+
+function readyRunner(storage) {
+  return async (command, args) => {
+    if (args.includes('venv')) { const exe = L.venvPython(args[args.length - 1]); fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, ''); }
+    return { code: 0, stdout: args.includes('-c') ? '3.12.4\n' : '', stderr: '' };
+  };
+}
+
+test('a healthy backend with slow Git calls (large repository) is kept', async () => {
+  const { storage, bundle } = tempBundle();
+  const children = [];
+  const manager = new L.BackendManager({ storageDir: storage, backendRoot: bundle, secrets: secretsMap(), log() {}, runner: readyRunner(), pollMs: 2,
+    repositoryProbeTimeoutMs: 10,
+    fetchImpl: (url, init) => !children.length ? Promise.reject(new TypeError('fetch failed'))
+      : url.endsWith('/health') ? Promise.resolve(Response.json({ status: 'ready', engine_mode: 'git-python-sprint2' }))
+      : new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    spawner: () => { const child = fakeChild(); children.push(child); return child; } });
+  assert.equal(await manager.ensure(ENDPOINT, REPO), 'started');
+  assert.equal(await manager.ensure(ENDPOINT, REPO), 'running');
+  assert.equal(children.length, 1); assert.equal(children[0].signalCode, null);
+});
+
+test('a database still owned by a stopping backend is waited for, then reported', async () => {
+  for (const failures of [1, Infinity]) {
+    const { storage, bundle } = tempBundle();
+    const state = { up: false, rootPath: REPO }; let starts = 0;
+    const manager = new L.BackendManager({ storageDir: storage, backendRoot: bundle, secrets: secretsMap(), log() {}, runner: readyRunner(), pollMs: 2,
+      lockRetryMs: 1000, fetchImpl: fakeServer(state),
+      spawner: () => {
+        const child = fakeChild();
+        if (++starts > failures) { state.up = true; return child; }
+        setTimeout(() => { child.stderr.emit('data', CRASH.join('\n')); child.exitCode = 3; child.emit('exit', 3); }, 1);
+        return child;
+      } });
+    if (failures === 1) { assert.equal(await manager.ensure(ENDPOINT, REPO), 'started'); assert.equal(starts, 2); }
+    else { await assert.rejects(manager.ensure(ENDPOINT, REPO), /already using this repository/); assert.ok(starts >= 2 && starts < 20); }
+  }
+});
+
+test('a program that does not answer and is not ours is reported, nothing is started', async () => {
+  const { storage, bundle } = tempBundle();
+  const manager = new L.BackendManager({ storageDir: storage, backendRoot: bundle, secrets: secretsMap(), log() {}, pollMs: 2, probeTimeoutMs: 5,
+    fetchImpl: freezingServer({ frozen: true }), spawner: () => { throw new Error('must not spawn'); } });
+  await assert.rejects(manager.ensure(ENDPOINT, REPO), error => error.code === 'PORT_IN_USE' && /does not answer/.test(error.message));
 });
 
 test('missing bundled backend gives a clear error', async () => {

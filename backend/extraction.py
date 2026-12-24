@@ -78,13 +78,16 @@ class GitReader:
             # system core.autocrlf setting can silently change Git numstat.
             command[3:3] = ['-c', 'core.autocrlf=false']
         # Spool output rather than loading an unbounded process pipe into memory.
-        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr, tempfile.TemporaryFile() as source:
             try:
                 # Never let Git inherit our stdin: under --exit-with-parent a thread blocks reading that pipe, and on
                 # Windows a child that inherits it hangs at start, so every Git-backed route timed out (0.5.3).
-                stdin_args = {'input': stdin} if stdin is not None else {'stdin': subprocess.DEVNULL}
+                # Input goes through a file, not a pipe: writing to a pipe is not covered by `timeout` on Windows.
+                if stdin is not None:
+                    source.write(stdin)
+                    source.seek(0)
                 result = subprocess.run(command, stdout=stdout, stderr=stderr, env=env, timeout=remaining,
-                                        **stdin_args)
+                                        stdin=source if stdin is not None else subprocess.DEVNULL)
             except subprocess.TimeoutExpired as exc:
                 raise ExtractionError('SCAN_TIMEOUT', 'Git exceeded the extraction time budget.') from exc
             except OSError as exc:

@@ -39,13 +39,54 @@ def test_a_busy_server_is_ended_after_the_grace_period():
     assert exited.is_set()
 
 
-def test_a_broken_pipe_counts_as_eof():
-    class Broken:
-        def read(self, size):
-            raise OSError('broken pipe')
+def test_a_broken_pipe_counts_as_eof(monkeypatch):
+    def broken(fd, poll_seconds):
+        raise OSError('broken pipe')
+    monkeypatch.setattr('backend.sprint2_api._wait_for_eof', broken)
     server = SimpleNamespace(should_exit=False)
-    watch_parent(server, Broken(), grace_seconds=None).join(5)
+    watch_parent(server, SimpleNamespace(fileno=lambda: 0), grace_seconds=None).join(5)
     assert server.should_exit is True
+
+
+def test_bytes_on_stdin_are_not_taken_for_eof():
+    read_end, write_end = os.pipe()
+    server = SimpleNamespace(should_exit=False)
+    with os.fdopen(read_end, 'rb') as stream:
+        thread = watch_parent(server, stream, grace_seconds=None, poll_seconds=0.05)
+        os.write(write_end, b'x' * 5000)
+        time.sleep(0.3)
+        assert server.should_exit is False
+        os.close(write_end)
+        thread.join(5)
+    assert server.should_exit is True
+
+
+def _watching_child(code):
+    # stdin is an open pipe nobody writes to, as under the VS Code extension.
+    script = ('import sys, time; from types import SimpleNamespace; from backend.sprint2_api import watch_parent; '
+              'watch_parent(SimpleNamespace(should_exit=False)); time.sleep(0.5); ' + code)
+    child = subprocess.Popen([sys.executable, '-c', script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, cwd=ROOT)
+    try:
+        child.wait(timeout=40)  # TimeoutExpired here means the process froze
+        return child.returncode, child.stdout.read(), child.stderr.read()
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        for pipe in (child.stdin, child.stdout, child.stderr):
+            pipe.close()
+
+
+def test_numpy_loads_while_stdin_is_watched():
+    code, out, err = _watching_child('import numpy; print("loaded", flush=True)')
+    assert (code, out.strip()) == (0, b'loaded'), err
+
+
+def test_a_failed_start_exits_without_crashing_the_interpreter():
+    code, _, err = _watching_child('sys.exit(3)')
+    assert code == 3, err
+    assert b'Fatal Python error' not in err
 
 
 def _free_port():

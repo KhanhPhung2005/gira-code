@@ -240,3 +240,79 @@ def test_route_errors_without_key_for_unknown_functions_and_upstream_failures(se
     timed_out = client.post(url + "/ai-suggestions", json=body)
     assert timed_out.status_code == 504 and timed_out.json()["error"]["code"] == "AI_TIMEOUT"
     assert timed_out.json()["error"]["retryable"] is True
+    assert len(opener.requests) == ai.MAX_ATTEMPTS  # a timeout is retried before it is reported
+
+
+class Sequence(Recorder):
+    """Answers with each outcome in turn."""
+
+    def __init__(self, *outcomes):
+        super().__init__(None)
+        self.outcomes = list(outcomes)
+
+    def __call__(self, request, timeout):
+        self.outcome = self.outcomes.pop(0)
+        return super().__call__(request, timeout)
+
+
+def test_route_retries_a_temporary_failure_and_answers_in_one_click(service, monkeypatch):  # noqa: F811
+    client, url, _ = service()
+    fn = first_function(client, url)
+    opener = Sequence(http_error(503), socket.timeout("timed out"), completion())
+    monkeypatch.setattr(ai.request_suggestions, "__kwdefaults__", {**ai.request_suggestions.__kwdefaults__, "opener": opener})
+    monkeypatch.setattr(ai.time, "sleep", lambda seconds: None)
+    body = dict(path=fn["file_path"], qualified_name=fn["qualified_name"], start_line=fn["start_line"])
+    response = client.post(url + "/ai-suggestions", json=body, headers={"X-GIRA-AI-Key": "sk-test"})
+    assert response.status_code == 200, response.text
+    assert response.json()["attempts"] == 3 and response.json()["suggestions"]
+    assert len(opener.requests) == 3
+
+
+class Clock:
+    def __init__(self):
+        self.now, self.pauses = 0.0, []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.pauses.append(seconds)
+        self.now += seconds
+
+
+def test_with_retries_stops_on_errors_a_retry_cannot_fix():
+    for code in ("AI_AUTH_FAILED", "AI_INSUFFICIENT_BALANCE", "AI_QUOTA_EXCEEDED", "AI_PROXY_UNAVAILABLE", "AI_UPSTREAM_ERROR"):
+        calls = []
+
+        def fail(timeout, code=code):
+            calls.append(timeout)
+            raise ai.AiSuggestionError(code, "no", 502)
+        clock = Clock()
+        with pytest.raises(ai.AiSuggestionError):
+            ai.with_retries(fail, clock=clock, sleep=clock.sleep)
+        assert len(calls) == 1 and clock.pauses == []
+
+
+def test_with_retries_keeps_within_the_time_budget():
+    clock = Clock()
+    timeouts = []
+
+    def slow(timeout):
+        timeouts.append(timeout)
+        clock.now += timeout  # each try uses its whole timeout
+        raise ai.AiSuggestionError("AI_TIMEOUT", "slow", 504, retryable=True)
+    with pytest.raises(ai.AiSuggestionError) as caught:
+        ai.with_retries(slow, clock=clock, sleep=clock.sleep)
+    assert caught.value.code == "AI_TIMEOUT"
+    assert timeouts == [ai.DEFAULT_TIMEOUT_SECONDS, ai.DEFAULT_TIMEOUT_SECONDS]  # 45 + 0.5 + 45 leaves too little for a third
+    assert clock.now <= ai.TOTAL_BUDGET_SECONDS
+
+    clock, seen = Clock(), []
+
+    def busy_then_ok(timeout):
+        seen.append(timeout)
+        if len(seen) == 1:
+            raise ai.AiSuggestionError("AI_RATE_LIMITED", "busy", 429, retryable=True)
+        return "ok"
+    assert ai.with_retries(busy_then_ok, clock=clock, sleep=clock.sleep) == ("ok", 2)
+    assert clock.pauses == [2.0]
