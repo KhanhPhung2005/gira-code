@@ -165,7 +165,7 @@ Mở một cửa sổ PowerShell khác để kiểm tra:
 
     Invoke-RestMethod http://127.0.0.1:8765/api/v1/health -Headers @{ Authorization = "Bearer token-tu-dat" }
 
-Nếu backend chạy đúng, kết quả có dòng status là "ok".
+Nếu backend chạy đúng, kết quả có dòng status là "ready".
 
 Để extension dùng backend này: đặt gira.backend.autoStart = false, rồi
 chạy lệnh "GIRA: Set Session Token" và nhập đúng token ở trên. Thư mục mở
